@@ -65,8 +65,7 @@ const INITIAL_FORM = {
   }
 };
 
-// TODO: Switch back to 'https://api.humanova.live/api/v1' once backend is deployed
-const API_BASE = 'http://192.168.29.196:3000/api/v1';
+const API_BASE = '/api/proxy/admin/humanova';
 
 export default function CorporateEventsPage() {
   // Tab state: 'create' or 'manage'
@@ -137,14 +136,10 @@ export default function CorporateEventsPage() {
     setTimeout(() => setToast(null), 5000);
   }, []);
 
-  // Get token from localStorage
+  // Get token from centralized auth
   const getAuthToken = () => {
     if (typeof window === 'undefined') return '';
-    return (
-      localStorage.getItem('corporate_token') ||
-      localStorage.getItem('token') ||
-      ''
-    );
+    return localStorage.getItem('access_token') || '';
   };
 
   // ==================== FETCH SCHOOLS ====================
@@ -159,11 +154,12 @@ export default function CorporateEventsPage() {
       let maxPages = 1;
 
       while (pageNum <= maxPages) {
-        const response = await fetch(`${API_BASE}/superAdmin/schools?page=${pageNum}&limit=100`, {
+        const response = await fetch(`${API_BASE}/schools?page=${pageNum}&limit=100`, {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
+            'Authorization': `Bearer ${token}`,
+            'ngrok-skip-browser-warning': 'true',
           },
         });
 
@@ -666,6 +662,10 @@ export default function CorporateEventsPage() {
 
     try {
       const data = new FormData();
+      // schoolId is required by the backend to associate the event with a corporate
+      if (selectedSchoolId) {
+        data.append('schoolId', selectedSchoolId);
+      }
       data.append('title', formData.title.trim());
       data.append('description', formData.description.trim());
       data.append('type', formData.type || 'physical'); // "physical" or "virtual"
@@ -823,9 +823,8 @@ export default function CorporateEventsPage() {
       {/* Toast Alert */}
       {toast && (
         <div
-          className={`fixed top-6 right-6 z-[100] flex items-center gap-3 px-5 py-3 rounded-xl shadow-2xl text-sm font-medium text-white transition-all animate-bounce ${
-            toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
-          }`}
+          className={`fixed top-6 right-6 z-[100] flex items-center gap-3 px-5 py-3 rounded-xl shadow-2xl text-sm font-medium text-white transition-all animate-bounce ${toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'
+            }`}
         >
           {toast.type === 'success' ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
           {toast.text}
@@ -849,22 +848,20 @@ export default function CorporateEventsPage() {
           <div className="flex gap-2">
             <button
               onClick={() => { setActiveTab('manage'); fetchEvents(); }}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === 'manage'
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${activeTab === 'manage'
                   ? 'bg-purple-600 text-white shadow-md'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+                }`}
             >
               <Eye size={16} />
               Manage Events
             </button>
             <button
               onClick={() => setActiveTab('create')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === 'create'
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${activeTab === 'create'
                   ? 'bg-purple-600 text-white shadow-md'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
+                }`}
             >
               <Plus size={16} />
               Create Event
@@ -966,9 +963,8 @@ export default function CorporateEventsPage() {
                                 setSchoolSearch('');
                                 setIsSchoolDropdownOpen(false);
                               }}
-                              className={`w-full text-left px-4 py-2.5 hover:bg-purple-50 transition-colors flex items-center justify-between group ${
-                                selectedSchoolId === school._id ? 'bg-purple-50' : ''
-                              }`}
+                              className={`w-full text-left px-4 py-2.5 hover:bg-purple-50 transition-colors flex items-center justify-between group ${selectedSchoolId === school._id ? 'bg-purple-50' : ''
+                                }`}
                             >
                               <div className="flex items-center gap-2 min-w-0">
                                 <Building2 size={14} className="text-slate-400 group-hover:text-purple-600 flex-shrink-0" />
@@ -1061,9 +1057,8 @@ export default function CorporateEventsPage() {
                               <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${status.color}`}>
                                 {status.label}
                               </span>
-                              <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                                event.type === 'virtual' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'
-                              }`}>
+                              <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${event.type === 'virtual' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'
+                                }`}>
                                 {event.type === 'virtual' ? '🌐 Virtual' : '🏢 Physical'}
                               </span>
                             </div>
@@ -1083,11 +1078,10 @@ export default function CorporateEventsPage() {
                               <Users size={12} className="text-blue-500" />
                               {event.bookedSlots || 0}/{event.size || '—'} slots
                             </span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              event.priceType === 'paid'
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${event.priceType === 'paid'
                                 ? 'bg-amber-50 text-amber-700'
                                 : 'bg-emerald-50 text-emerald-700'
-                            }`}>
+                              }`}>
                               {event.priceType === 'paid' ? `${event.currency} ${event.price}` : 'Free'}
                             </span>
                           </div>
@@ -1278,11 +1272,10 @@ export default function CorporateEventsPage() {
                         <button
                           type="button"
                           onClick={() => setFormData((prev) => ({ ...prev, type: 'physical' }))}
-                          className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm font-semibold transition-all ${
-                            formData.type === 'physical'
+                          className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm font-semibold transition-all ${formData.type === 'physical'
                               ? 'bg-purple-50 border-purple-600 text-purple-700 shadow-sm'
                               : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                          }`}
+                            }`}
                         >
                           <Building size={18} />
                           Physical Event
@@ -1290,11 +1283,10 @@ export default function CorporateEventsPage() {
                         <button
                           type="button"
                           onClick={() => setFormData((prev) => ({ ...prev, type: 'virtual' }))}
-                          className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm font-semibold transition-all ${
-                            formData.type === 'virtual'
+                          className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm font-semibold transition-all ${formData.type === 'virtual'
                               ? 'bg-purple-50 border-purple-600 text-purple-700 shadow-sm'
                               : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                          }`}
+                            }`}
                         >
                           <Globe size={18} />
                           Virtual Event
@@ -1349,6 +1341,7 @@ export default function CorporateEventsPage() {
                         ))}
                       </select>
                     </div>
+                    
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -1895,22 +1888,20 @@ export default function CorporateEventsPage() {
                   <button
                     type="button"
                     onClick={() => setEditFormData(prev => ({ ...prev, type: 'physical' }))}
-                    className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-sm font-semibold transition-all ${
-                      editFormData.type === 'physical'
+                    className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-sm font-semibold transition-all ${editFormData.type === 'physical'
                         ? 'bg-purple-50 border-purple-600 text-purple-700'
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
+                      }`}
                   >
                     <Building size={16} /> Physical
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditFormData(prev => ({ ...prev, type: 'virtual' }))}
-                    className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-sm font-semibold transition-all ${
-                      editFormData.type === 'virtual'
+                    className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-sm font-semibold transition-all ${editFormData.type === 'virtual'
                         ? 'bg-purple-50 border-purple-600 text-purple-700'
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
+                      }`}
                   >
                     <Globe size={16} /> Virtual
                   </button>

@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react';
 
-const API_BASE_URL = 'http://localhost:3000/api/v1';
+const API_BASE_URL = '/api/proxy/admin/humanova';
 
 
 const getAuthHeader = (token) => ({
@@ -18,9 +18,12 @@ const getAllSchools = async (token) => {
 
 
     while (currentPage <= totalPages) {
-      const response = await fetch(`${API_BASE_URL}/superAdmin/schools?page=${currentPage}&limit=100`, {
+      const response = await fetch(`${API_BASE_URL}/schools?page=${currentPage}&limit=100`, {
         method: 'GET',
-        headers: getAuthHeader(token),
+        headers: {
+          ...getAuthHeader(token),
+          'ngrok-skip-browser-warning': 'true',
+        },
       });
 
       if (!response.ok) {
@@ -160,11 +163,11 @@ const CoachSessionManager = () => {
   const [schoolId, setSchoolId] = useState('');
   const [authToken, setAuthToken] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('token') || '';
+      return localStorage.getItem('access_token') || '';
     }
     return '';
   });
-  
+
   const [schools, setSchools] = useState([]);
   const [allCoaches, setAllCoaches] = useState([]);
   const [loadingData, setLoadingData] = useState(false);
@@ -303,7 +306,7 @@ const CoachSessionManager = () => {
   return (
     <div className="max-w-6xl mx-auto p-6">
       <h1 className="text-4xl font-bold text-gray-800 mb-8">Coach Management System</h1>
-      
+
       {/* Loading Indicator for Initial Data */}
       {loadingData && (
         <div className="bg-blue-50 p-4 rounded-lg mb-6 border border-blue-200 text-center">
@@ -315,21 +318,19 @@ const CoachSessionManager = () => {
       <div className="flex border-b border-gray-200 mb-6">
         <button
           onClick={() => setActiveTab('timings')}
-          className={`px-6 py-3 font-medium transition ${
-            activeTab === 'timings'
+          className={`px-6 py-3 font-medium transition ${activeTab === 'timings'
               ? 'border-b-2 border-blue-500 text-blue-600'
               : 'text-gray-500 hover:text-gray-700'
-          }`}
+            }`}
         >
           Update Timings
         </button>
         <button
           onClick={() => setActiveTab('sessions')}
-          className={`px-6 py-3 font-medium transition ${
-            activeTab === 'sessions'
+          className={`px-6 py-3 font-medium transition ${activeTab === 'sessions'
               ? 'border-b-2 border-blue-500 text-blue-600'
               : 'text-gray-500 hover:text-gray-700'
-          }`}
+            }`}
         >
           Manage Sessions
         </button>
@@ -361,7 +362,7 @@ const CoachSessionManager = () => {
         <div className="space-y-6">
           <div>
             <h3 className="text-xl font-semibold text-gray-800 mb-4">Coach Timings</h3>
-            
+
             <div className="space-y-4">
               {coaches.map((coach, index) => (
                 <div key={index} className="bg-gray-50 p-4 rounded-lg border border-gray-200">
@@ -385,7 +386,7 @@ const CoachSessionManager = () => {
                         ))}
                       </select>
                     </div>
-                    
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         Start Time
@@ -398,7 +399,7 @@ const CoachSessionManager = () => {
                         required
                       />
                     </div>
-                    
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         End Time
@@ -412,7 +413,7 @@ const CoachSessionManager = () => {
                       />
                     </div>
                   </div>
-                  
+
                   {coaches.length > 1 && (
                     <button
                       type="button"
@@ -484,11 +485,10 @@ const CoachSessionManager = () => {
                     </div>
                     <div>
                       <p className="text-sm text-gray-600">Status</p>
-                      <p className={`font-medium inline-block px-2 py-1 rounded text-sm ${
-                        session.status === 'scheduled' ? 'bg-green-100 text-green-800' :
-                        session.status === 'rejected' ? 'bg-red-100 text-red-800' :
-                        'bg-gray-100 text-gray-800'
-                      }`}>
+                      <p className={`font-medium inline-block px-2 py-1 rounded text-sm ${session.status === 'scheduled' ? 'bg-green-100 text-green-800' :
+                          session.status === 'rejected' ? 'bg-red-100 text-red-800' :
+                            'bg-gray-100 text-gray-800'
+                        }`}>
                         {session.status}
                       </p>
                     </div>
@@ -501,17 +501,17 @@ const CoachSessionManager = () => {
                     <div>
                       <p className="text-sm text-gray-600">Time</p>
                       <p className="font-medium text-gray-800">
-                        {new Date(session.startTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} - {new Date(session.endTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                        {new Date(session.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(session.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </p>
                     </div>
                   </div>
-                  
+
                   {session.coachLink && (
                     <div className="mt-3">
                       <p className="text-sm text-gray-600 mb-1">Coach Link</p>
-                      <a 
-                        href={session.coachLink} 
-                        target="_blank" 
+                      <a
+                        href={session.coachLink}
+                        target="_blank"
                         rel="noopener noreferrer"
                         className="text-blue-600 hover:text-blue-800 text-xs break-all underline"
                       >
@@ -519,7 +519,7 @@ const CoachSessionManager = () => {
                       </a>
                     </div>
                   )}
-                  
+
                   <button
                     onClick={() => setSelectedSession(session.id)}
                     disabled={session.status === 'rejected'}
@@ -537,7 +537,7 @@ const CoachSessionManager = () => {
             <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
               <div className="bg-white rounded-lg p-6 max-w-md w-full">
                 <h3 className="text-xl font-semibold text-gray-800 mb-4">Reject Session</h3>
-                
+
                 <div className="space-y-4">
                   <div className="flex items-center">
                     <input
@@ -600,11 +600,10 @@ const CoachSessionManager = () => {
 
       {/* Message Display */}
       {message && (
-        <div className={`mt-6 p-4 rounded-lg font-medium ${
-          message.includes('Error') 
-            ? 'bg-red-100 text-red-800 border border-red-300' 
+        <div className={`mt-6 p-4 rounded-lg font-medium ${message.includes('Error')
+            ? 'bg-red-100 text-red-800 border border-red-300'
             : 'bg-green-100 text-green-800 border border-green-300'
-        }`}>
+          }`}>
           {message}
         </div>
       )}

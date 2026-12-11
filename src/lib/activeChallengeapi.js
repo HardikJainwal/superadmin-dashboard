@@ -1,7 +1,7 @@
 const API_BASE_URL = "http://localhost:3000/api/v1";
 
 const getAuthHeader = () => {
-  const token = localStorage.getItem("token");
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
   return {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
@@ -9,7 +9,7 @@ const getAuthHeader = () => {
 };
 
 const getAuthHeaderForFormData = () => {
-  const token = localStorage.getItem("token");
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
   return {
     Authorization: `Bearer ${token}`,
   };

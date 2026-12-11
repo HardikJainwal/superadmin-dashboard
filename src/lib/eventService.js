@@ -1,15 +1,21 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_C_BACKEND_URL || 'https://api.humanova.live/api/v1';
-// TODO: Switch back to API_BASE_URL once event endpoints are deployed to production
-const EVENT_API_BASE = 'http://192.168.29.196:3000/api/v1';
+// Updated endpoints as provided by backend team:
+// GET    /admin/humanova/events?schoolId=:id
+// POST   /admin/humanova/events
+// PATCH  /admin/humanova/events/:id
+// DELETE /admin/humanova/events/:id
+
+const EVENT_API_BASE = '/api/proxy/admin/humanova';
 
 const getAuthToken = () => {
   if (typeof window === 'undefined') return '';
-  return (
-    localStorage.getItem('corporate_token') ||
-    localStorage.getItem('token') ||
-    ''
-  );
+  return localStorage.getItem('access_token') || '';
 };
+
+const getNgrokHeaders = (token, extra = {}) => ({
+  'Authorization': `Bearer ${token}`,
+  'ngrok-skip-browser-warning': 'true',
+  ...extra,
+});
 
 const handleErrorResponse = async (response, fallbackMsg) => {
   const errorData = await response.json().catch(() => ({}));
@@ -22,15 +28,14 @@ const handleErrorResponse = async (response, fallbackMsg) => {
   throw new Error(errMsg);
 };
 
+// POST /admin/humanova/events
+// schoolId must be appended to formData by the caller (page.js passes the selected school)
 export const createEvent = async (formData) => {
   const token = getAuthToken();
 
-  const response = await fetch(`${API_BASE_URL}/school/createEvent`, {
+  const response = await fetch(`${EVENT_API_BASE}/events`, {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'ngrok-skip-browser-warning': 'true',
-    },
+    headers: getNgrokHeaders(token),
     body: formData,
   });
 
@@ -41,22 +46,18 @@ export const createEvent = async (formData) => {
   return response.json();
 };
 
+// GET /admin/humanova/events?schoolId=:id
 export const getEvents = async (schoolId) => {
   const token = getAuthToken();
 
-  let url = `${EVENT_API_BASE}/School/getEvents`;
+  let url = `${EVENT_API_BASE}/events`;
   if (schoolId) {
     url += `?schoolId=${schoolId}`;
   }
 
   const response = await fetch(url, {
     method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
-      'schoolid': schoolId || '',
-      'ngrok-skip-browser-warning': 'true',
-    },
+    headers: getNgrokHeaders(token, { 'Content-Type': 'application/json' }),
   });
 
   if (!response.ok) {
@@ -66,15 +67,13 @@ export const getEvents = async (schoolId) => {
   return response.json();
 };
 
+// PATCH /admin/humanova/events/:id
 export const updateEvent = async (eventId, formData) => {
   const token = getAuthToken();
 
-  const response = await fetch(`${EVENT_API_BASE}/School/events/${eventId}`, {
+  const response = await fetch(`${EVENT_API_BASE}/events/${eventId}`, {
     method: 'PATCH',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'ngrok-skip-browser-warning': 'true',
-    },
+    headers: getNgrokHeaders(token),
     body: formData,
   });
 
@@ -85,15 +84,13 @@ export const updateEvent = async (eventId, formData) => {
   return response.json();
 };
 
+// DELETE /admin/humanova/events/:id
 export const deleteEvent = async (eventId) => {
   const token = getAuthToken();
 
-  const response = await fetch(`${EVENT_API_BASE}/School/events/${eventId}`, {
+  const response = await fetch(`${EVENT_API_BASE}/events/${eventId}`, {
     method: 'DELETE',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'ngrok-skip-browser-warning': 'true',
-    },
+    headers: getNgrokHeaders(token, { 'Content-Type': 'application/json' }),
   });
 
   if (!response.ok) {

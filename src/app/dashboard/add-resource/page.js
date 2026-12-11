@@ -57,7 +57,8 @@ const RESOURCE_TYPES = [
   },
 ];
 
-const API_BASE = process.env.NEXT_PUBLIC_R_BACKEND_URL || 'https://schoolapi.devdoot.org/v1/api';
+const BACKEND_BASE = process.env.NEXT_PUBLIC_AUTH_API_URL || 'http://localhost:4000';
+const API_BASE = `${BACKEND_BASE}/admin/humanova/resource`;
 
 const AddResource = () => {
   const [formData, setFormData] = useState({
@@ -161,7 +162,7 @@ const AddResource = () => {
     setLoading(true);
 
     try {
-      const token = localStorage.getItem('authToken');
+      const token = localStorage.getItem('access_token');
       if (!token) {
         setMessage({ type: 'error', text: 'Authentication token not found. Please log in again.' });
         setLoading(false);
@@ -183,7 +184,7 @@ const AddResource = () => {
       if (formData.time.trim()) payload.time = formData.time.trim();
       if (formData.schoolId.trim()) payload.schoolId = formData.schoolId.trim();
 
-      const response = await fetch(`${API_BASE}/resources`, {
+      const response = await fetch(API_BASE, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

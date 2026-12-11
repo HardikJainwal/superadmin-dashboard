@@ -1,10 +1,10 @@
-const API_BASE_URL = 'https://schoolapi.devdoot.org/api/v1';
+const API_BASE_URL = 'https://admin.devdoot.org/admin/humanova';
 
 const getAuthHeader = () => {
-  const token = localStorage.getItem('school_token');
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
 
   if (!token) {
-    console.error('school_token not found in localStorage');
+    console.error('access_token not found in localStorage');
   }
 
   return {
@@ -20,10 +20,11 @@ const getAllSchools = async () => {
     let totalPages = 1;
 
     while (currentPage <= totalPages) {
-      const response = await fetch(`${API_BASE_URL}/superAdmin/schools?page=${currentPage}&limit=100`, {
+      const response = await fetch(`${API_BASE_URL}/schools?page=${currentPage}&limit=100`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
           ...getAuthHeader(),
         },
       });

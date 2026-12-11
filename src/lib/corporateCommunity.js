@@ -1,4 +1,4 @@
-const API_BASE_URL = 'https://api.humanova.live/api/v1';
+const API_BASE_URL = 'https://admin.devdoot.org/admin/humanova';
 
 const getHeaders = (isFormData = false) => {
   const headers = {};
@@ -9,7 +9,7 @@ const getHeaders = (isFormData = false) => {
 
   const token =
     typeof window !== 'undefined'
-      ? localStorage.getItem('corporate_token')
+      ? localStorage.getItem('access_token')
       : null;
 
   if (token) {
@@ -21,10 +21,12 @@ const getHeaders = (isFormData = false) => {
 
 export const getCommunityGroups = async () => {
   try {
-    const response = await fetch(`${API_BASE_URL}/communityGroup/`, {
-      method: 'GET',
-      headers: getHeaders(),
-    });
+    const response = await fetch(`${API_BASE_URL}/groups-counts`, {
+     method: 'GET',
+  headers: {
+    ...getHeaders(),
+    'ngrok-skip-browser-warning': 'true',
+  }})
 
     if (!response.ok) {
       const errorData = await response.json();
@@ -34,7 +36,7 @@ export const getCommunityGroups = async () => {
     const result = await response.json();
     return {
       success: true,
-      data: result.results || result.data || result || [],
+      data: result.groups || [],
     };
   } catch (error) {
     console.error('Error fetching community groups:', error);
@@ -44,6 +46,7 @@ export const getCommunityGroups = async () => {
       data: [],
     };
   }
+  
 };
 
 export const createTextPost = async (message, groups = []) => {
@@ -218,5 +221,111 @@ export const updateSchoolLogo = async (logoFile) => {
   } catch (error) {
     console.error('Error updating school logo:', error);
     return { success: false, error: error.message || 'Failed to update logo' };
+  }
+};
+export const createCommunityGroup = async (name, description, coverImage) => {
+  try {
+    const formData = new FormData();
+    formData.append('name', name);
+    formData.append('description', description);
+
+    if (coverImage) {
+      formData.append('coverImage', coverImage);
+    }
+
+    const response = await fetch(`${API_BASE_URL}/groups`, {
+      method: 'POST',
+      headers: {
+        ...getHeaders(true),
+        'ngrok-skip-browser-warning': 'true',
+      },
+      body: formData,
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || `HTTP error! status: ${response.status}`
+      );
+    }
+
+    return {
+      success: true,
+      data: result,
+    };
+  } catch (error) {
+    console.error('Error creating community group:', error);
+
+    return {
+      success: false,
+      error: error.message || 'Failed to create community group',
+    };
+  }
+};
+
+export const updateCommunityGroup = async (
+  groupId,
+  name,
+  description,
+  coverImage
+) => {
+  try {
+    const formData = new FormData();
+    formData.append('name', name);
+    formData.append('description', description);
+
+    if (coverImage) {
+      formData.append('coverImage', coverImage);
+    }
+
+    const response = await fetch(`${API_BASE_URL}/groups/${groupId}`, {
+      method: 'PUT',
+      headers: {
+        ...getHeaders(true),
+        'ngrok-skip-browser-warning': 'true',
+      },
+      body: formData,
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || 'Failed to update community group');
+    }
+
+    return { success: true, data: result };
+  } catch (error) {
+    console.error('Error updating community group:', error);
+    return {
+      success: false,
+      error: error.message || 'Failed to update community group',
+    };
+  }
+};
+
+export const deleteCommunityGroup = async (groupId) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/groups/${groupId}`, {
+      method: 'DELETE',
+      headers: {
+        ...getHeaders(),
+        'ngrok-skip-browser-warning': 'true',
+      },
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || 'Failed to delete community group');
+    }
+
+    return { success: true, data: result };
+  } catch (error) {
+    console.error('Error deleting community group:', error);
+    return {
+      success: false,
+      error: error.message || 'Failed to delete community group',
+    };
   }
 };

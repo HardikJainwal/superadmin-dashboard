@@ -1,13 +1,15 @@
-const BASE_URL = 'https://api.humanova.live/api/v1';
+const BASE_URL = 'https://admin.devdoot.org/admin/humanova';
 
 const getAuthToken = () => {
-  return localStorage.getItem('corporate_token');
+  return typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
 };
 
 const getAuthHeaders = () => {
   const token = getAuthToken();
+
   return {
     'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
     ...(token && { 'Authorization': `Bearer ${token}` })
   };
 };
@@ -18,7 +20,7 @@ const getAuthHeaders = () => {
 export const getAllFeatures = async () => {
   const response = await fetch(`${BASE_URL}/allfeatures`, {
     method: 'GET',
-    headers: { 'Content-Type': 'application/json' }
+    headers: getAuthHeaders()
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
@@ -50,6 +52,7 @@ export const getAllPermissions = async () => {
   const response = await fetch(`${BASE_URL}/permissions`, {
     method: 'GET',
     headers: getAuthHeaders()
+
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
@@ -121,25 +124,30 @@ export const getOrgFeatures = async (orgId) => {
 
 // ─── Organizations ──────────────────────────────────────────────────────────────
 
-// GET all organizations
-export const getAllOrgs = async () => {
-  const response = await fetch(`${BASE_URL}/all-org`, {
-    method: 'GET',
-    headers: getAuthHeaders()
-  });
+// GET all organizations — new paginated endpoint
+// Response shape: { total, totalPages, page, limit, schools: [...] }
+export const getAllOrgs = async ({ page = 1, limit = 100 } = {}) => {
+  const response = await fetch(
+    `${BASE_URL}/schools?page=${page}&limit=${limit}`,
+    {
+      method: 'GET',
+      headers: getAuthHeaders(),
+    }
+  );
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error(err.message || `Failed to fetch organizations (${response.status})`);
   }
   const data = await response.json();
-  return data.data || data || [];
+  // Extract the schools array from the paginated response
+  return data.schools || data.data || data || [];
 };
 
 // ─── Admins ─────────────────────────────────────────────────────────────────────
 
 // GET admins for a specific org
 export const getOrgAdmins = async (schoolId, isActive = true) => {
-  const response = await fetch(`${BASE_URL}/superAdmin/admins?schoolId=${schoolId}&isActive=${isActive}`, {
+  const response = await fetch(`${BASE_URL}/admins?schoolId=${schoolId}&isActive=${isActive}`, {
     method: 'GET',
     headers: getAuthHeaders()
   });
@@ -246,6 +254,34 @@ export const initCompanyConfig = async ({ companyId, maxRoles, maxEmployees }) =
   return response.json();
 };
 
+// GET company config by companyId
+export const getCompanyConfig = async (companyId) => {
+  const response = await fetch(`${BASE_URL}/company-config/${companyId}`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || `Failed to fetch company config (${response.status})`);
+  }
+  const data = await response.json();
+  return data.config || data.data || data;
+};
+
+// PATCH lock/unlock company config
+export const lockCompanyConfig = async (companyId, locked = true) => {
+  const response = await fetch(`${BASE_URL}/company-config/${companyId}/lock`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ locked })
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.message || `Failed to lock company config (${response.status})`);
+  }
+  return response.json();
+};
+
 // ─── User (Student/Employee) Creation ───────────────────────────────────────────
 
 // POST create a user under an organization
@@ -278,5 +314,7 @@ export const CorporateService = {
   createOrg,
   createOrgAdmin,
   initCompanyConfig,
+  getCompanyConfig,
+  lockCompanyConfig,
   createUser
 };

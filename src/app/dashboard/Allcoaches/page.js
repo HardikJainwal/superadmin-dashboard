@@ -1,264 +1,378 @@
 'use client';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Search, Loader2, UserCog, Star, Briefcase, Globe2, Award,
-  RefreshCw, ChevronDown, X, Users, Filter, Eye, Languages,
-  KeyRound, EyeOff
+  RefreshCw, ChevronDown, X, Users, Eye,
+  CheckCircle2, XCircle, ChevronLeft, ChevronRight,
+  DollarSign, Clock, BarChart3, Play, AlertCircle,
+  BadgeCheck, ShieldAlert, ArrowUpDown, Trash2,
 } from 'lucide-react';
+import {
+  fetchAdminCoaches,
+  calcProfileCompleteness,
+  activateCoach,
+  deactivateCoach,
+  deleteCoach,
+} from '@/lib/coachApi';
 
-import { fetchCoaches } from '@/lib/coachApi';
-
-// ─── Constants ────────────────────────────────────────────
-const TYPE_OPTIONS = [
-  { value: 'all', label: 'All Coaches' },
-  { value: 'verified', label: 'Verified' },
-  { value: 'unverified', label: 'Unverified' },
+// ─── Specialization Color Palette ─────────────────────────────────────────────
+const SPEC_COLORS = [
+  { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', dot: 'bg-emerald-400' },
+  { bg: 'bg-violet-50',  text: 'text-violet-700',  border: 'border-violet-200',  dot: 'bg-violet-400'  },
+  { bg: 'bg-orange-50',  text: 'text-orange-700',  border: 'border-orange-200',  dot: 'bg-orange-400'  },
+  { bg: 'bg-rose-50',    text: 'text-rose-700',    border: 'border-rose-200',    dot: 'bg-rose-400'    },
+  { bg: 'bg-blue-50',    text: 'text-blue-700',    border: 'border-blue-200',    dot: 'bg-blue-400'    },
+  { bg: 'bg-amber-50',   text: 'text-amber-700',   border: 'border-amber-200',   dot: 'bg-amber-400'   },
 ];
 
-const SPECIALIZATION_COLORS = {
-  'Yoga Instructor': { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', dot: 'bg-emerald-400' },
-  'Mental Health Support Coach': { bg: 'bg-violet-50', text: 'text-violet-700', border: 'border-violet-200', dot: 'bg-violet-400' },
-  'Health & Fitness Coach': { bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200', dot: 'bg-orange-400' },
-  'Weight Management Coach': { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200', dot: 'bg-rose-400' },
-};
-
-const DEFAULT_SPEC_COLOR = { bg: 'bg-slate-50', text: 'text-slate-700', border: 'border-slate-200', dot: 'bg-slate-400' };
-
+const SPEC_COLOR_MAP = {};
 function getSpecColor(spec) {
-  return SPECIALIZATION_COLORS[spec] || DEFAULT_SPEC_COLOR;
+  if (!SPEC_COLOR_MAP[spec]) {
+    const idx = Object.keys(SPEC_COLOR_MAP).length % SPEC_COLORS.length;
+    SPEC_COLOR_MAP[spec] = SPEC_COLORS[idx];
+  }
+  return SPEC_COLOR_MAP[spec];
 }
 
-// ─── Star Rating Component ────────────────────────────────
+// ─── Profile Completeness Bar ─────────────────────────────────────────────────
+function CompletenessBar({ score }) {
+  const color =
+    score >= 80 ? 'from-emerald-400 to-green-500' :
+    score >= 50 ? 'from-amber-400 to-orange-500' :
+                  'from-rose-400 to-red-500';
+
+  const textColor =
+    score >= 80 ? 'text-emerald-700' :
+    score >= 50 ? 'text-amber-700' :
+                  'text-rose-700';
+
+  return (
+    <div className="flex items-center gap-2 min-w-[90px]">
+      <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+        <div
+          className={`h-full rounded-full bg-gradient-to-r ${color} transition-all duration-500`}
+          style={{ width: `${score}%` }}
+        />
+      </div>
+      <span className={`text-xs font-bold ${textColor}`}>{score}%</span>
+    </div>
+  );
+}
+
+// ─── Star Rating ──────────────────────────────────────────────────────────────
 function StarRating({ rating = 0, max = 5 }) {
   return (
     <div className="flex items-center gap-0.5">
       {Array.from({ length: max }, (_, i) => (
         <Star
           key={i}
-          size={14}
+          size={12}
           className={i < Math.round(rating)
             ? 'text-amber-400 fill-amber-400'
             : 'text-gray-200 fill-gray-200'}
         />
       ))}
-      <span className="text-xs text-gray-500 ml-1.5 font-medium">{rating.toFixed(1)}</span>
+      <span className="text-xs text-gray-500 ml-1 font-medium">{(rating || 0).toFixed(1)}</span>
     </div>
   );
 }
 
-// ─── Coach Detail Modal ───────────────────────────────────
-function CoachDetailModal({ coach, onClose }) {
-  if (!coach) return null;
+// ─── Status Badge ─────────────────────────────────────────────────────────────
+function StatusBadge({ isVerified, isActive }) {
+  if (isVerified && isActive) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+        <BadgeCheck size={10} /> Active & Verified
+      </span>
+    );
+  }
+  if (isVerified && !isActive) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+        <CheckCircle2 size={10} /> Verified (Inactive)
+      </span>
+    );
+  }
+  if (isActive && !isVerified) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+        <AlertCircle size={10} /> Unverified
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-500 border border-gray-200">
+      <ShieldAlert size={10} /> Inactive
+    </span>
+  );
+}
+
+// ─── Coach Avatar ─────────────────────────────────────────────────────────────
+function CoachAvatar({ coach }) {
+  const [imgError, setImgError] = useState(false);
+  const photoUrl = coach.profilePhoto?.imageUrl || (typeof coach.profilePhoto === 'string' ? coach.profilePhoto : null);
+
+  if (photoUrl && !imgError) {
+    return (
+      <img
+        src={photoUrl}
+        alt={`${coach.firstName || ''} ${coach.lastName || ''}`}
+        className="w-10 h-10 rounded-lg object-cover border border-gray-200 flex-shrink-0"
+        onError={() => setImgError(true)}
+      />
+    );
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+    <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center flex-shrink-0">
+      <UserCog size={17} className="text-white" />
+    </div>
+  );
+}
 
-      {/* Modal */}
-      <div className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-200">
-        {/* Close Button */}
+// ─── Active Toggle Switch ─────────────────────────────────────────────────────
+function ActiveToggle({ isActive, busy, onToggle }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={!!isActive}
+      onClick={onToggle}
+      disabled={busy}
+      title={isActive ? 'Click to deactivate account' : 'Click to activate account'}
+      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
+        isActive ? 'bg-emerald-500' : 'bg-gray-300'
+      }`}
+    >
+      <span
+        className={`inline-flex h-4 w-4 transform items-center justify-center rounded-full bg-white shadow transition-transform duration-200 ${
+          isActive ? 'translate-x-6' : 'translate-x-1'
+        }`}
+      >
+        {busy && <Loader2 size={10} className="animate-spin text-gray-500" />}
+      </span>
+    </button>
+  );
+}
+
+// ─── Pagination Controls ───────────────────────────────────────────────────────
+function Pagination({ pagination, onPageChange }) {
+  if (!pagination || pagination.totalPages <= 1) return null;
+  const { page, totalPages, total, limit } = pagination;
+  const from = (page - 1) * limit + 1;
+  const to = Math.min(page * limit, total);
+
+  const pages = [];
+  const start = Math.max(1, page - 3);
+  const end = Math.min(totalPages, page + 3);
+  for (let i = start; i <= end; i++) pages.push(i);
+
+  return (
+    <div className="flex items-center justify-between bg-white rounded-xl shadow-sm border border-gray-100 px-5 py-3">
+      <p className="text-sm text-gray-500">
+        Showing <span className="font-semibold text-gray-900">{from}–{to}</span> of{' '}
+        <span className="font-semibold text-gray-900">{total}</span> coaches
+      </p>
+      <div className="flex items-center gap-1.5">
         <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-full bg-gray-100 hover:bg-gray-200 transition z-10"
+          onClick={() => onPageChange(page - 1)}
+          disabled={page <= 1}
+          className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
         >
-          <X size={16} className="text-gray-600" />
+          <ChevronLeft size={15} />
         </button>
-
-        {/* Header with gradient */}
-        <div className="bg-gradient-to-br from-teal-500 via-cyan-600 to-blue-600 p-8 pb-16 rounded-t-2xl relative overflow-hidden">
-          <div className="absolute inset-0 opacity-10">
-            <div className="absolute top-0 right-0 w-40 h-40 bg-white rounded-full -translate-y-1/2 translate-x-1/2" />
-            <div className="absolute bottom-0 left-0 w-32 h-32 bg-white rounded-full translate-y-1/2 -translate-x-1/2" />
-          </div>
-        </div>
-
-        {/* Avatar overlapping */}
-        <div className="flex justify-center -mt-12 relative z-10">
-          {coach.profilePhoto ? (
-            <img
-              src={coach.profilePhoto}
-              alt="Coach profile"
-              className="w-24 h-24 rounded-2xl object-cover border-4 border-white shadow-lg"
-              onError={(e) => {
-                e.target.style.display = 'none';
-                e.target.nextSibling.style.display = 'flex';
-              }}
-            />
-          ) : null}
-          <div
-            className={`w-24 h-24 rounded-2xl bg-gradient-to-br from-teal-400 to-cyan-500 border-4 border-white shadow-lg items-center justify-center ${coach.profilePhoto ? 'hidden' : 'flex'}`}
+        {pages.map((p) => (
+          <button
+            key={p}
+            onClick={() => onPageChange(p)}
+            className={`w-8 h-8 rounded-lg text-sm font-medium transition ${
+              p === page
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'border border-gray-200 text-gray-600 hover:bg-gray-50'
+            }`}
           >
-            <UserCog size={36} className="text-white" />
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="p-6 pt-4">
-          {/* Specializations */}
-          <div className="text-center mb-5">
-            <div className="flex flex-wrap justify-center gap-2 mt-2">
-              {coach.specialization?.length > 0 ? (
-                coach.specialization.map((spec, i) => {
-                  const color = getSpecColor(spec);
-                  return (
-                    <span key={i} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold ${color.bg} ${color.text} border ${color.border}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${color.dot}`} />
-                      {spec}
-                    </span>
-                  );
-                })
-              ) : (
-                <span className="text-sm text-gray-400 italic">No specialization listed</span>
-              )}
-            </div>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-3 mb-5">
-            <div className="bg-gray-50 rounded-xl p-3 text-center">
-              <Briefcase size={16} className="mx-auto text-teal-500 mb-1" />
-              <p className="text-lg font-bold text-gray-900">
-                {coach.experienceYear != null ? `${coach.experienceYear}yr` : '—'}
-              </p>
-              <p className="text-xs text-gray-500">Experience</p>
-            </div>
-            <div className="bg-gray-50 rounded-xl p-3 text-center">
-              <Star size={16} className="mx-auto text-amber-400 mb-1" />
-              <p className="text-lg font-bold text-gray-900">{(coach.rating || 0).toFixed(1)}</p>
-              <p className="text-xs text-gray-500">Rating</p>
-            </div>
-            <div className="bg-gray-50 rounded-xl p-3 text-center">
-              <Languages size={16} className="mx-auto text-blue-500 mb-1" />
-              <p className="text-lg font-bold text-gray-900">{coach.languages?.length || 0}</p>
-              <p className="text-xs text-gray-500">Languages</p>
-            </div>
-          </div>
-
-          {/* Languages */}
-          {coach.languages?.length > 0 && (
-            <div className="mb-5">
-              <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Languages</h4>
-              <div className="flex flex-wrap gap-2">
-                {coach.languages.map((lang, i) => (
-                  <span key={i} className="px-3 py-1.5 bg-blue-50 text-blue-700 rounded-lg text-sm font-medium border border-blue-100">
-                    {lang}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Bio */}
-          {coach.bio && (
-            <div className="mb-5">
-              <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Bio</h4>
-              <p className="text-sm text-gray-700 leading-relaxed bg-gray-50 rounded-xl p-4 border border-gray-100 whitespace-pre-wrap">
-                {coach.bio}
-              </p>
-            </div>
-          )}
-
-          {/* Coach ID */}
-          <div className="pt-4 border-t border-gray-100">
-            <p className="text-xs text-gray-400 font-mono text-center">
-              ID: {coach._id}
-            </p>
-          </div>
-        </div>
+            {p}
+          </button>
+        ))}
+        <button
+          onClick={() => onPageChange(page + 1)}
+          disabled={page >= totalPages}
+          className="p-2 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition"
+        >
+          <ChevronRight size={15} />
+        </button>
       </div>
     </div>
   );
 }
 
-
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // MAIN PAGE COMPONENT
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 const AllCoachesPage = () => {
   const [coaches, setCoaches] = useState([]);
+  const [pagination, setPagination] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [specFilter, setSpecFilter] = useState('');
-  const [selectedCoach, setSelectedCoach] = useState(null);
+  const [page, setPage] = useState(1);
 
-  // Token management
-  const [token, setToken] = useState('');
-  const [showTokenInput, setShowTokenInput] = useState(false);
-  const [showTokenValue, setShowTokenValue] = useState(false);
+  // ── Server-side filters (matching Users page) ────────────────────
+  const [searchQuery, setSearchQuery]           = useState('');
+  const [debouncedSearch, setDebouncedSearch]   = useState('');
+  const [countryInput, setCountryInput]         = useState('');
+  const [debouncedCountry, setDebouncedCountry] = useState('');
+  const [isActiveFilter, setIsActiveFilter]     = useState(undefined);   // undefined | true | false
+  const [isVerifiedFilter, setIsVerifiedFilter] = useState(undefined); // undefined | true | false
+  const [sortBy, setSortBy]                     = useState('createdAt');
+  const [sortOrder, setSortOrder]               = useState('DESC');
 
-  // Load saved token on mount
+  // ── Client-side filters (applied on top of server result) ────────
+  const [specFilter, setSpecFilter]                 = useState('');
+  const [completenessFilter, setCompletenessFilter] = useState('all');
+
+  // ── Row actions state ────────────────────────────────────────────
+  const [busyMap, setBusyMap]         = useState({});
+  const [actionError, setActionError] = useState(null);
+
+  const router = useRouter();
+
+  // Debounce search input → 400 ms
+  const debounceRef = useRef(null);
   useEffect(() => {
-    const saved = localStorage.getItem('coach_api_token');
-    if (saved) setToken(saved);
-  }, []);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(debounceRef.current);
+  }, [searchQuery]);
 
-  // Save token to localStorage whenever it changes
-  const handleTokenChange = (val) => {
-    setToken(val);
-    if (val) {
-      localStorage.setItem('coach_api_token', val);
-    } else {
-      localStorage.removeItem('coach_api_token');
-    }
-  };
+  // Debounce country input → 400 ms
+  const countryDebounceRef = useRef(null);
+  useEffect(() => {
+    clearTimeout(countryDebounceRef.current);
+    countryDebounceRef.current = setTimeout(() => {
+      setDebouncedCountry(countryInput.trim().toUpperCase());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(countryDebounceRef.current);
+  }, [countryInput]);
 
-  const load = useCallback(async () => {
-    if (!token) {
-      setLoading(false);
-      setError('No API token set. Click the 🔑 icon to add one.');
-      return;
-    }
+  // Reset to page 1 when server-side filters/sort change
+  useEffect(() => {
+    setPage(1);
+  }, [isActiveFilter, isVerifiedFilter, sortBy, sortOrder]);
+
+  const load = useCallback(async (p = 1) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchCoaches(typeFilter, token);
-      setCoaches(Array.isArray(result.data) ? result.data : []);
+      const result = await fetchAdminCoaches({
+        page: p,
+        limit: 10,
+        sortBy,
+        sortOrder,
+        search:     debouncedSearch || undefined,
+        country:    debouncedCountry || undefined,
+        isActive:   isActiveFilter,
+        isVerified: isVerifiedFilter,
+      });
+      setCoaches(result.coaches || []);
+      setPagination(result.pagination || null);
     } catch (err) {
       setError(err.message);
       setCoaches([]);
     } finally {
       setLoading(false);
     }
-  }, [typeFilter, token]);
+  }, [debouncedSearch, debouncedCountry, isActiveFilter, isVerifiedFilter, sortBy, sortOrder]);
 
-  useEffect(() => { if (token) load(); }, [load, token]);
+  useEffect(() => { load(page); }, [page, load]);
 
-  // Derive unique specializations for filter
-  const allSpecs = [...new Set(coaches.flatMap(c => c.specialization || []).filter(Boolean))];
+  const handlePageChange = (p) => {
+    setPage(p);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-  // Filter coaches
-  const filteredCoaches = coaches.filter(c => {
-    const matchesSearch =
-      !searchQuery ||
-      c.specialization?.some(s => s.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      c.bio?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.languages?.some(l => l.toLowerCase().includes(searchQuery.toLowerCase()));
+  // Toggle helper: cycles undefined → true → false → undefined
+  const cycleTriState = (current, setter) => {
+    if (current === undefined) setter(true);
+    else if (current === true) setter(false);
+    else setter(undefined);
+  };
 
-    const matchesSpec =
-      !specFilter ||
-      c.specialization?.includes(specFilter);
+  const handleToggleActive = async (coach) => {
+    const id = coach._id;
+    if (!id) return;
+    setBusyMap((m) => ({ ...m, [id]: 'activate' }));
+    setActionError(null);
+    try {
+      if (coach.isActive) {
+        await deactivateCoach(id);
+        setCoaches((list) => list.map((c) => (c._id === id ? { ...c, isActive: false } : c)));
+      } else {
+        await activateCoach(id);
+        setCoaches((list) => list.map((c) => (c._id === id ? { ...c, isActive: true } : c)));
+      }
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setBusyMap((m) => { const next = { ...m }; delete next[id]; return next; });
+    }
+  };
 
-    return matchesSearch && matchesSpec;
+  const handleDeleteCoach = async (coach) => {
+    const id = coach._id;
+    if (!id) return;
+    const fullName = [coach.firstName, coach.lastName].filter(Boolean).join(' ') || 'this coach';
+    if (!window.confirm(`Delete ${fullName}? This cannot be undone.`)) return;
+    setBusyMap((m) => ({ ...m, [id]: 'delete' }));
+    setActionError(null);
+    try {
+      await deleteCoach(id);
+      setCoaches((list) => list.filter((c) => c._id !== id));
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setBusyMap((m) => { const next = { ...m }; delete next[id]; return next; });
+    }
+  };
+
+  // Derived specializations from current page results
+  const allSpecs = [...new Set(coaches.flatMap((c) => c.specialization || []).filter(Boolean))];
+
+  // Client-side filtering (spec + completeness on current page only)
+  const filteredCoaches = coaches.filter((c) => {
+    const matchesSpec = !specFilter || c.specialization?.includes(specFilter);
+
+    const { score } = calcProfileCompleteness(c);
+    const matchesCompleteness =
+      completenessFilter === 'all'    ? true :
+      completenessFilter === 'high'   ? score >= 80 :
+      completenessFilter === 'medium' ? score >= 50 && score < 80 :
+      completenessFilter === 'low'    ? score < 50 : true;
+
+    return matchesSpec && matchesCompleteness;
   });
-  
 
+  const hasActiveFilters =
+    Boolean(debouncedSearch || debouncedCountry || specFilter) ||
+    isActiveFilter !== undefined ||
+    isVerifiedFilter !== undefined ||
+    completenessFilter !== 'all';
 
-  // Stats
-  const totalCoaches = coaches.length;
-  const avgExperience = coaches.length
-    ? (coaches.reduce((sum, c) => sum + (c.experienceYear || 0), 0) / coaches.length).toFixed(1)
+  // Aggregate stats
+  const totalCoaches = pagination?.total || coaches.length;
+  const avgScore = coaches.length
+    ? Math.round(coaches.reduce((s, c) => s + calcProfileCompleteness(c).score, 0) / coaches.length)
     : 0;
-  const avgRating = coaches.length
-    ? (coaches.reduce((sum, c) => sum + (c.rating || 0), 0) / coaches.length).toFixed(1)
-    : 0;
+  const verifiedCount = coaches.filter((c) => c.isVerified).length;
+  const activeCount = coaches.filter((c) => c.isActive).length;
 
   return (
     <div className="min-h-screen">
-      <div className="max-w-7xl mx-auto space-y-6">
+      <div className="max-w-7xl mx-auto space-y-5">
 
         {/* ── Page Header ── */}
         <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-blue-600 rounded-2xl p-8 text-white shadow-xl shadow-teal-200/50 relative overflow-hidden">
@@ -266,274 +380,411 @@ const AllCoachesPage = () => {
             <div className="absolute -top-16 -right-16 w-64 h-64 bg-white rounded-full" />
             <div className="absolute -bottom-20 -left-20 w-80 h-80 bg-white rounded-full" />
           </div>
-          <div className="relative z-10 flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-bold mb-1 tracking-tight">Coach Management</h1>
-              <p className="text-teal-100 text-sm">View and manage all registered coaches on the platform</p>
-            </div>
-            <div className="hidden md:flex items-center gap-3">
-              <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-lg px-4 py-2 text-sm">
-                <Users size={14} /> {totalCoaches} Coaches
+          <div className="relative z-10">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h1 className="text-3xl font-bold mb-1 tracking-tight">Coach Management</h1>
+                <p className="text-teal-100 text-sm">View and manage all registered coaches — track profile completeness, status, and readiness</p>
               </div>
-              {/* <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-lg px-4 py-2 text-sm">
-                <Briefcase size={14} /> {avgExperience} Avg Yrs
-              </div> */}
+              <button
+                onClick={() => load(page)}
+                disabled={loading}
+                className="flex items-center gap-2 px-4 py-2 bg-white/15 hover:bg-white/25 rounded-lg text-sm font-medium transition backdrop-blur-sm disabled:opacity-50"
+              >
+                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+                Refresh
+              </button>
+            </div>
+
+            {/* Stats pills */}
+            <div className="flex flex-wrap gap-3">
               <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-lg px-4 py-2 text-sm">
-                <Star size={14} /> {avgRating} Avg Rating
+                <Users size={14} /> <span className="font-semibold">{totalCoaches}</span> Total Coaches
+              </div>
+              <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-lg px-4 py-2 text-sm">
+                <BarChart3 size={14} /> <span className="font-semibold">{avgScore}%</span> Avg Completeness
+              </div>
+              <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-lg px-4 py-2 text-sm">
+                <BadgeCheck size={14} /> <span className="font-semibold">{verifiedCount}</span> Verified (page)
+              </div>
+              <div className="flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-lg px-4 py-2 text-sm">
+                <CheckCircle2 size={14} /> <span className="font-semibold">{activeCount}</span> Active (page)
               </div>
             </div>
           </div>
-        </div>
-
-        {/* ── Token Input (hidden by default) ── */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowTokenInput(!showTokenInput)}
-            className={`p-2.5 rounded-lg border transition-all duration-200 ${
-              showTokenInput
-                ? 'bg-teal-50 border-teal-300 text-teal-700'
-                : token
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600 hover:bg-emerald-100'
-                  : 'bg-gray-50 border-gray-200 text-gray-400 hover:bg-gray-100'
-            }`}
-            title={token ? 'Token set — click to edit' : 'Set API token'}
-          >
-            <KeyRound size={16} />
-          </button>
-
-          {showTokenInput && (
-            <div className="flex-1 flex items-center gap-2 bg-white rounded-xl shadow-sm border border-gray-200 px-4 py-2.5 animate-in slide-in-from-left-2 duration-200">
-              <div className="relative flex-1">
-                <input
-                  type={showTokenValue ? 'text' : 'password'}
-                  value={token}
-                  onChange={(e) => handleTokenChange(e.target.value)}
-                  placeholder="Paste x-access-token here…"
-                  className="w-full pr-10 py-1 text-sm font-mono bg-transparent border-none outline-none text-gray-700 placeholder:text-gray-400"
-                />
-                <button
-                  onClick={() => setShowTokenValue(!showTokenValue)}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 transition"
-                >
-                  {showTokenValue ? <EyeOff size={14} /> : <Eye size={14} />}
-                </button>
-              </div>
-              {token && (
-                <span className="flex items-center gap-1 text-[10px] text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full font-semibold whitespace-nowrap">
-                  ✓ Saved
-                </span>
-              )}
-            </div>
-          )}
         </div>
 
         {/* ── Filter Bar ── */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-          <div className="flex flex-wrap items-center gap-4">
-            {/* Search */}
-            <div className="relative flex-1 min-w-[240px]">
-              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Search (server-side) */}
+            <div className="relative flex-1 min-w-[220px]">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 type="text"
+                id="coach-search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by specialization, bio, or language…"
-                className="w-full pl-10 pr-4 py-2.5 border-2 border-gray-200 rounded-lg focus:border-teal-500 focus:outline-none transition text-sm"
+                placeholder="Search name, email…"
+                className="w-full pl-10 pr-8 py-2.5 border-2 border-gray-200 rounded-lg focus:border-teal-500 focus:outline-none transition text-sm"
               />
+              {searchQuery && (
+                <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                  <X size={14} />
+                </button>
+              )}
             </div>
 
-            {/* Type Filter */}
-            <div className="flex items-center gap-2">
-              <Filter size={16} className="text-gray-400" />
-              <div className="flex gap-1.5">
-                {TYPE_OPTIONS.map(opt => (
-                  <button
-                    key={opt.value}
-                    onClick={() => setTypeFilter(opt.value)}
-                    className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-200
-                      ${typeFilter === opt.value
-                        ? 'bg-teal-600 text-white shadow-sm shadow-teal-200'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+            {/* Country filter (server-side, e.g. IN, US) */}
+            <div className="relative w-36">
+              <Globe2 size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                id="coach-country-filter"
+                value={countryInput}
+                onChange={(e) => setCountryInput(e.target.value)}
+                placeholder="Country (IN)"
+                maxLength={5}
+                className="w-full pl-8 pr-7 py-2.5 border-2 border-gray-200 rounded-lg focus:border-teal-500 focus:outline-none transition text-sm uppercase placeholder:normal-case"
+              />
+              {countryInput && (
+                <button onClick={() => setCountryInput('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
-            {/* Specialization Filter */}
+            {/* isActive toggle (server-side) */}
+            <button
+              id="filter-active"
+              onClick={() => cycleTriState(isActiveFilter, setIsActiveFilter)}
+              title="Cycle: All → Active → Inactive"
+              className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold border transition-all duration-200 ${
+                isActiveFilter === true
+                  ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
+                  : isActiveFilter === false
+                  ? 'bg-rose-100 text-rose-700 border-rose-300'
+                  : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              {isActiveFilter === true  ? <CheckCircle2 size={13} /> :
+               isActiveFilter === false ? <XCircle size={13} /> :
+               <CheckCircle2 size={13} className="opacity-40" />}
+              {isActiveFilter === true ? 'Active' : isActiveFilter === false ? 'Inactive' : 'Active'}
+            </button>
+
+            {/* isVerified toggle (server-side) */}
+            <button
+              id="filter-verified"
+              onClick={() => cycleTriState(isVerifiedFilter, setIsVerifiedFilter)}
+              title="Cycle: All → Verified → Unverified"
+              className={`flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold border transition-all duration-200 ${
+                isVerifiedFilter === true
+                  ? 'bg-blue-100 text-blue-700 border-blue-300'
+                  : isVerifiedFilter === false
+                  ? 'bg-orange-100 text-orange-700 border-orange-300'
+                  : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              {isVerifiedFilter === true  ? <BadgeCheck size={13} /> :
+               isVerifiedFilter === false ? <ShieldAlert size={13} /> :
+               <BadgeCheck size={13} className="opacity-40" />}
+              {isVerifiedFilter === true ? 'Verified' : isVerifiedFilter === false ? 'Unverified' : 'Verified'}
+            </button>
+
+            {/* Sort By */}
+            <div className="relative">
+              <select
+                id="coach-sort-by"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="pl-3 pr-8 py-2.5 border-2 border-gray-200 rounded-lg text-xs font-semibold text-gray-600 focus:border-teal-500 focus:outline-none transition appearance-none bg-white cursor-pointer"
+              >
+                <option value="createdAt">Sort: Created At</option>
+                <option value="firstName">Sort: First Name</option>
+                <option value="email">Sort: Email</option>
+              </select>
+              <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            </div>
+
+            {/* Sort Order */}
+            <button
+              id="coach-sort-order"
+              onClick={() => setSortOrder((prev) => (prev === 'DESC' ? 'ASC' : 'DESC'))}
+              title="Toggle sort order"
+              className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold border border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100 transition"
+            >
+              <ArrowUpDown size={13} />
+              {sortOrder}
+            </button>
+
+            {/* Specialization Filter (client-side on current page) */}
             {allSpecs.length > 0 && (
               <div className="relative">
                 <select
+                  id="spec-filter"
                   value={specFilter}
                   onChange={(e) => setSpecFilter(e.target.value)}
-                  className="pl-3 pr-8 py-2.5 border-2 border-gray-200 rounded-lg text-sm font-medium text-gray-600 focus:border-teal-500 focus:outline-none transition appearance-none bg-white cursor-pointer"
+                  className="pl-3 pr-8 py-2.5 border-2 border-gray-200 rounded-lg text-xs font-semibold text-gray-600 focus:border-teal-500 focus:outline-none transition appearance-none bg-white cursor-pointer"
                 >
                   <option value="">All Specializations</option>
-                  {allSpecs.map(spec => (
-                    <option key={spec} value={spec}>{spec}</option>
-                  ))}
+                  {allSpecs.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
-                <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               </div>
             )}
 
-            {/* Refresh */}
-            <button
-              onClick={load}
-              disabled={loading}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition text-sm font-medium disabled:opacity-50"
-            >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              Refresh
-            </button>
+            {/* Completeness Filter (client-side on current page) */}
+            <div className="flex items-center gap-1.5">
+              <BarChart3 size={14} className="text-gray-400" />
+              {[
+                { value: 'all',    label: 'All' },
+                { value: 'high',   label: '≥80%',   color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
+                { value: 'medium', label: '50–79%', color: 'bg-amber-100 text-amber-700 border-amber-200' },
+                { value: 'low',    label: '<50%',   color: 'bg-rose-100 text-rose-700 border-rose-200' },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  id={`completeness-${opt.value}`}
+                  onClick={() => setCompletenessFilter(opt.value)}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-all duration-200 ${
+                    completenessFilter === opt.value
+                      ? (opt.color || 'bg-teal-600 text-white border-teal-600 shadow-sm')
+                      : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Clear all filters */}
+            {hasActiveFilters && (
+              <button
+                id="clear-filters"
+                onClick={() => {
+                  setSearchQuery('');
+                  setCountryInput('');
+                  setIsActiveFilter(undefined);
+                  setIsVerifiedFilter(undefined);
+                  setSpecFilter('');
+                  setCompletenessFilter('all');
+                }}
+                className="flex items-center gap-1 px-3 py-2.5 rounded-lg text-xs font-semibold border border-dashed border-gray-300 text-gray-400 hover:border-red-300 hover:text-red-500 transition-all duration-200"
+              >
+                <X size={12} /> Clear Filters
+              </button>
+            )}
           </div>
 
-          <p className="text-xs text-gray-400 mt-3">
-            {filteredCoaches.length} coach{filteredCoaches.length !== 1 ? 'es' : ''} found
+          <p className="text-xs text-gray-400">
+            {filteredCoaches.length} coach{filteredCoaches.length !== 1 ? 'es' : ''} shown
+            {pagination && ` · Page ${page} of ${pagination.totalPages}`}
+            {hasActiveFilters && (
+              <span className="ml-2 text-teal-500 font-medium">· Filters active</span>
+            )}
           </p>
         </div>
 
-        {/* ── Content ── */}
+        {/* ── Action Error Banner ── */}
+        {actionError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm flex items-center justify-between">
+            <span>{actionError}</span>
+            <button onClick={() => setActionError(null)} className="text-red-500 hover:text-red-700">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {/* ── Table Content ── */}
         {loading ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-16 flex flex-col items-center justify-center gap-3">
-            <Loader2 size={32} className="animate-spin text-teal-500" />
-            <p className="text-gray-500 text-sm">Loading coaches…</p>
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-20 flex flex-col items-center gap-3">
+            <Loader2 size={36} className="animate-spin text-teal-500" />
+            <p className="text-gray-400 text-sm font-medium">Loading coaches…</p>
           </div>
         ) : error ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-red-100 p-8 text-center">
-            <p className="text-red-600 font-medium mb-3">{error}</p>
-            <button onClick={load} className="px-4 py-2 bg-teal-600 text-white rounded-lg text-sm hover:bg-teal-700 transition">
+          <div className="bg-white rounded-2xl shadow-sm border border-red-100 p-10 text-center">
+            <AlertCircle size={36} className="mx-auto text-red-400 mb-3" />
+            <p className="text-red-600 font-semibold mb-1">Failed to load coaches</p>
+            <p className="text-gray-400 text-sm mb-4">{error}</p>
+            <button onClick={() => load(page)} className="px-5 py-2 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 transition">
               Retry
             </button>
           </div>
         ) : filteredCoaches.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-16 text-center">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-20 text-center">
             <UserCog size={48} className="mx-auto text-gray-200 mb-4" />
-            <p className="text-gray-500 font-medium">No coaches found</p>
+            <p className="text-gray-500 font-semibold">No coaches found</p>
             <p className="text-gray-400 text-sm mt-1">Try adjusting your search or filters</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredCoaches.map(coach => (
-              <CoachCard
-                key={coach._id}
-                coach={coach}
-                onView={() => setSelectedCoach(coach)}
-              />
-            ))}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-gray-50/80 border-b border-gray-100 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
+                    <th className="py-3.5 px-4">Coach</th>
+                    <th className="py-3.5 px-4">Specialization</th>
+                    <th className="py-3.5 px-4">Session & Pricing</th>
+                    <th className="py-3.5 px-4">Rating & Profile</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4 text-center">Active Toggle</th>
+                    <th className="py-3.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-sm">
+                  {filteredCoaches.map((coach) => {
+                    const id = coach._id;
+                    const { score } = calcProfileCompleteness(coach);
+                    const fullName = [coach.firstName, coach.lastName].filter(Boolean).join(' ') || 'Unnamed Coach';
+                    const priceINR = coach.pricePerSession?.INR?.amount;
+                    const priceUSD = coach.pricePerSession?.USD?.amount;
+                    const hasIntroVideo = !!coach.introVideo?.url;
+                    const hasCert = Array.isArray(coach.certificate) && coach.certificate.length > 0;
+                    const busyAction = id ? busyMap[id] : undefined;
+                    const isBusy = Boolean(busyAction);
+
+                    return (
+                      <tr key={id || coach.email} className="hover:bg-teal-50/20 transition-colors">
+                        {/* Coach */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <CoachAvatar coach={coach} />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-gray-900 truncate max-w-[180px]">{fullName}</span>
+                                {hasIntroVideo && (
+                                  <span title="Has intro video" className="text-blue-500"><Play size={11} /></span>
+                                )}
+                                {hasCert && (
+                                  <span title="Has certificate" className="text-amber-500"><Award size={11} /></span>
+                                )}
+                              </div>
+                              <p className="text-xs text-gray-400 truncate max-w-[200px]">{coach.email || '—'}</p>
+                              {coach.country && (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-gray-400 mt-0.5">
+                                  <Globe2 size={10} /> {coach.country}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Specialization */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-wrap gap-1 max-w-[210px]">
+                            {coach.specialization?.length > 0 ? (
+                              <>
+                                {coach.specialization.slice(0, 2).map((spec, i) => {
+                                  const c = getSpecColor(spec);
+                                  return (
+                                    <span key={i} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${c.bg} ${c.text} border ${c.border}`}>
+                                      <span className={`w-1 h-1 rounded-full ${c.dot}`} />
+                                      {spec.length > 18 ? `${spec.slice(0, 18)}…` : spec}
+                                    </span>
+                                  );
+                                })}
+                                {coach.specialization.length > 2 && (
+                                  <span className="text-[10px] text-gray-400 px-1">+{coach.specialization.length - 2}</span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-xs text-gray-400 italic">None</span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Session & Pricing */}
+                        <td className="py-3.5 px-4">
+                          <div className="space-y-1 text-xs text-gray-600">
+                            <div className="flex items-center gap-2">
+                              {coach.experienceYear != null && coach.experienceYear > 0 && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Briefcase size={11} className="text-teal-500" />
+                                  {coach.experienceYear} yr{coach.experienceYear !== 1 ? 's' : ''}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <Clock size={11} className="text-blue-400" />
+                                {coach.sessionTime || 60}m
+                              </span>
+                            </div>
+                            {(priceINR != null || priceUSD != null) && (
+                              <div className="flex items-center gap-1 font-medium text-gray-800">
+                                <DollarSign size={11} className="text-green-500" />
+                                {priceINR != null ? `₹${priceINR}` : `$${priceUSD?.toFixed(2)}`}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Rating & Completeness */}
+                        <td className="py-3.5 px-4">
+                          <div className="space-y-1.5">
+                            <StarRating rating={coach.rating || 0} />
+                            <CompletenessBar score={score} />
+                          </div>
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <StatusBadge isVerified={coach.isVerified} isActive={coach.isActive} />
+                        </td>
+
+                        {/* Activate / Deactivate Toggle */}
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="inline-flex flex-col items-center gap-1">
+                            <ActiveToggle
+                              isActive={coach.isActive}
+                              busy={busyAction === 'activate'}
+                              onToggle={() => handleToggleActive(coach)}
+                            />
+                            <span className={`text-[10px] font-semibold ${coach.isActive ? 'text-emerald-600' : 'text-gray-400'}`}>
+                              {coach.isActive ? 'Active' : 'Inactive'}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Actions */}
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              onClick={() => {
+                                sessionStorage.setItem(`coach_${coach._id}`, JSON.stringify(coach));
+                                router.push(`/dashboard/Allcoaches/${coach._id}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition"
+                            >
+                              <Eye size={12} />
+                              Details
+                            </button>
+
+                            <button
+                              onClick={() => handleDeleteCoach(coach)}
+                              disabled={isBusy}
+                              title="Delete coach"
+                              className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
+                            >
+                              {busyAction === 'delete' ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
-      </div>
 
-      {/* Detail Modal */}
-      {selectedCoach && (
-        <CoachDetailModal coach={selectedCoach} onClose={() => setSelectedCoach(null)} />
-      )}
+        {/* ── Pagination ── */}
+        {!loading && !error && (
+          <Pagination pagination={pagination} onPageChange={handlePageChange} />
+        )}
+      </div>
     </div>
   );
 };
-
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// COACH CARD COMPONENT
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-function CoachCard({ coach, onView }) {
-  const hasPhoto = coach.profilePhoto && !coach.profilePhoto.includes('example.com');
-
-  return (
-    <div className="group bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-lg hover:shadow-teal-100/50 hover:border-teal-200 transition-all duration-300">
-      {/* Card Header */}
-      <div className="bg-gradient-to-br from-teal-500/5 via-cyan-500/5 to-blue-500/5 p-5 pb-3 relative">
-        <div className="flex items-start gap-4">
-          {/* Avatar */}
-          <div className="relative flex-shrink-0">
-            {hasPhoto ? (
-              <img
-                src={coach.profilePhoto}
-                alt="Coach"
-                className="w-16 h-16 rounded-xl object-cover border-2 border-white shadow-md group-hover:scale-105 transition-transform duration-300"
-                onError={(e) => {
-                  e.target.style.display = 'none';
-                  e.target.nextSibling.style.display = 'flex';
-                }}
-              />
-            ) : null}
-            <div
-              className={`w-16 h-16 rounded-xl bg-gradient-to-br from-teal-400 to-cyan-500 border-2 border-white shadow-md items-center justify-center group-hover:scale-105 transition-transform duration-300 ${hasPhoto ? 'hidden' : 'flex'}`}
-            >
-              <UserCog size={24} className="text-white" />
-            </div>
-          </div>
-
-          {/* Info */}
-          <div className="flex-1 min-w-0">
-            {/* Specialization chips */}
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {coach.specialization?.length > 0 ? (
-                coach.specialization.map((spec, i) => {
-                  const color = getSpecColor(spec);
-                  return (
-                    <span key={i} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${color.bg} ${color.text} border ${color.border}`}>
-                      <span className={`w-1 h-1 rounded-full ${color.dot}`} />
-                      {spec}
-                    </span>
-                  );
-                })
-              ) : (
-                <span className="text-xs text-gray-400 italic px-2 py-0.5">No specialization</span>
-              )}
-            </div>
-
-            {/* Rating */}
-            <StarRating rating={coach.rating || 0} />
-          </div>
-        </div>
-      </div>
-
-      {/* Card Body */}
-      <div className="p-5 pt-3 space-y-3">
-        {/* Stats Row */}
-        <div className="flex items-center gap-4">
-          {coach.experienceYear != null && (
-            <div className="flex items-center gap-1.5 text-sm text-gray-600">
-              <Briefcase size={13} className="text-teal-500" />
-              <span className="font-semibold">{coach.experienceYear}</span>
-              <span className="text-gray-400 text-xs">yr{coach.experienceYear !== 1 ? 's' : ''} exp</span>
-            </div>
-          )}
-          {coach.languages?.length > 0 && (
-            <div className="flex items-center gap-1.5 text-sm text-gray-600">
-              <Globe2 size={13} className="text-blue-500" />
-              <span className="text-xs text-gray-500">{coach.languages.join(', ')}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Bio preview */}
-        {coach.bio && (
-          <p className="text-sm text-gray-500 leading-relaxed line-clamp-2">
-            {coach.bio}
-          </p>
-        )}
-
-        {/* Actions */}
-        <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
-          <span className="text-[10px] text-gray-300 font-mono">{coach._id?.slice(-8)}</span>
-          <button
-            onClick={onView}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition-colors duration-200"
-          >
-            <Eye size={13} />
-            View Details
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 
 export default AllCoachesPage;

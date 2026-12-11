@@ -7,10 +7,14 @@ import {
   LayoutDashboard, Users, ShoppingCart, Package, BarChart3,
   FileText, HelpCircle
 } from 'lucide-react';
+import { AuthManager } from '@/lib/auth-manager';
+import { logout } from '@/lib/authApi';
+import { SectionManager, SECTION_CONFIG } from '@/lib/section-manager';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -96,11 +100,19 @@ function MobileSidebar() {
 }
 
 export default function Header({ sidebarOpen, toggleSidebar }) {
-     const router = useRouter(); 
+  const router = useRouter();
+  const currentUser = typeof window !== 'undefined' ? AuthManager.getUser() : null;
+  const activeSection = typeof window !== 'undefined' ? SectionManager.getSection() : null;
+  const sectionConfig = activeSection ? SECTION_CONFIG[activeSection] : null;
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
+  const handleLogout = async () => {
+    await logout();
     router.push('/login');
+  };
+
+  const handleSwitchSection = () => {
+    SectionManager.clearSection();
+    router.push('/dashboard/select');
   };
   return (
     <header className="flex h-14 items-center gap-4 border-b bg-background px-4 lg:px-6">
@@ -126,8 +138,35 @@ export default function Header({ sidebarOpen, toggleSidebar }) {
         </SheetContent>
       </Sheet>
 
-      <div className="flex-1">
+      <div className="flex-1 flex items-center gap-3">
         <h1 className="text-lg font-semibold">Dashboard</h1>
+        {sectionConfig && (
+          <button
+            onClick={handleSwitchSection}
+            title="Switch section"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '3px 10px',
+              borderRadius: 99,
+              border: 'none',
+              background: sectionConfig.bgLight,
+              color: sectionConfig.color,
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+              letterSpacing: '0.2px',
+              transition: 'opacity 0.15s',
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.75'}
+            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+          >
+            <span>{sectionConfig.icon}</span>
+            <span>{sectionConfig.label}</span>
+            <span style={{ opacity: 0.5, fontSize: 10 }}>↗</span>
+          </button>
+        )}
       </div>
 
       {/* Search */}
@@ -154,7 +193,10 @@ export default function Header({ sidebarOpen, toggleSidebar }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56" align="end">
-          <DropdownMenuLabel>My Account</DropdownMenuLabel>
+          <DropdownMenuLabel>
+            <div>{currentUser?.name || 'Super Admin'}</div>
+            <div style={{ fontSize: '11px', fontWeight: 400, opacity: 0.6, marginTop: 2 }}>{currentUser?.email || ''}</div>
+          </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem>
             <User className="mr-2 h-4 w-4" />

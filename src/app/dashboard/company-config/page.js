@@ -5,7 +5,7 @@ import {
   AlertCircle, CheckCircle2, Settings2, Building2, Users, Shield,
   ArrowRight, ArrowLeft, Loader2
 } from 'lucide-react';
-import { initCompanyConfig, getAllOrgs } from '@/lib/corporateService';
+import { initCompanyConfig, getAllOrgs, getCompanyConfig, lockCompanyConfig } from '@/lib/corporateService';
 
 function CompanyConfigPageInner() {
   const router = useRouter();
@@ -18,6 +18,8 @@ function CompanyConfigPageInner() {
   const [orgsLoading, setOrgsLoading] = useState(false);
   const [orgs, setOrgs] = useState([]);
   const [configDone, setConfigDone] = useState(null);
+  const [existingConfig, setExistingConfig] = useState(null);
+  const [lockLoading, setLockLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
   const [formData, setFormData] = useState({
@@ -49,6 +51,27 @@ function CompanyConfigPageInner() {
     }
   }, [prefilledCompanyId, showToast]);
 
+  // Fetch existing config if companyId is already known
+  useEffect(() => {
+    if (!prefilledCompanyId) return;
+    const fetchConfig = async () => {
+      try {
+        const data = await getCompanyConfig(prefilledCompanyId);
+        if (data && (data.maxRoles || data.maxEmployees)) {
+          setExistingConfig(data);
+          setFormData(prev => ({
+            ...prev,
+            maxRoles: data.maxRoles || prev.maxRoles,
+            maxEmployees: data.maxEmployees || prev.maxEmployees
+          }));
+        }
+      } catch {
+        // No existing config yet — that's fine, form stays at defaults
+      }
+    };
+    fetchConfig();
+  }, [prefilledCompanyId]);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
@@ -78,13 +101,31 @@ function CompanyConfigPageInner() {
       setConfigDone({
         companyId: formData.companyId,
         maxRoles: payload.maxRoles,
-        maxEmployees: payload.maxEmployees
+        maxEmployees: payload.maxEmployees,
+        locked: existingConfig?.locked || false
       });
       showToast('success', 'Company configuration saved successfully!');
     } catch (err) {
       showToast('error', err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLockToggle = async () => {
+    const targetId = configDone?.companyId || formData.companyId;
+    if (!targetId) return showToast('error', 'No company selected.');
+    const newLocked = !(configDone?.locked ?? existingConfig?.locked ?? false);
+    setLockLoading(true);
+    try {
+      await lockCompanyConfig(targetId, newLocked);
+      showToast('success', newLocked ? 'Configuration locked successfully!' : 'Configuration unlocked!');
+      if (configDone) setConfigDone(prev => ({ ...prev, locked: newLocked }));
+      else setExistingConfig(prev => ({ ...prev, locked: newLocked }));
+    } catch (err) {
+      showToast('error', err.message);
+    } finally {
+      setLockLoading(false);
     }
   };
 
@@ -189,9 +230,36 @@ function CompanyConfigPageInner() {
                     <div className="text-lg font-bold text-indigo-700">{configDone.maxEmployees}</div>
                   </div>
                 </div>
+                {/* Lock status */}
+                <div className={`flex items-center gap-3 px-5 py-3 rounded-xl border ${
+                  configDone.locked ? 'bg-red-50 border-red-100' : 'bg-slate-50 border-slate-200'
+                }`}>
+                  <Shield size={18} className={configDone.locked ? 'text-red-500' : 'text-slate-400'} />
+                  <div className="text-left">
+                    <div className="text-xs text-slate-500">Lock Status</div>
+                    <div className={`text-sm font-bold ${configDone.locked ? 'text-red-600' : 'text-slate-500'}`}>
+                      {configDone.locked ? 'Locked' : 'Unlocked'}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 justify-center mt-8">
+                <button
+                  onClick={handleLockToggle}
+                  disabled={lockLoading}
+                  className={`flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed border ${
+                    configDone.locked
+                      ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                  }`}
+                >
+                  {lockLoading ? (
+                    <><div className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" /> {configDone.locked ? 'Unlocking...' : 'Locking...'}</>
+                  ) : (
+                    <><Shield size={15} /> {configDone.locked ? 'Unlock Config' : 'Lock Config'}</>
+                  )}
+                </button>
                 <button
                   onClick={handleGoToAdmin}
                   className="flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl font-semibold text-sm shadow-lg shadow-purple-200 transition-all hover:shadow-xl hover:-translate-y-0.5"

@@ -144,7 +144,7 @@ export default function QuizModulesPage() {
   };
 
 useEffect(() => {
-  const storedToken = localStorage.getItem('corporate_token');
+  const storedToken = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
   if (storedToken) {
     setToken(storedToken);
     fetchModules(storedToken);

@@ -18,9 +18,10 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-const API_URL = 'https://api.humanova.live/api/v1/superAdmin/resource/admin';
-const API_POST_URL = 'https://api.humanova.live/api/v1/superAdmin/resource';
-const API_BASE = 'https://api.humanova.live/api/v1';
+const BACKEND_BASE = process.env.NEXT_PUBLIC_AUTH_API_URL || 'http://localhost:4000';
+const API_URL = `${BACKEND_BASE}/admin/humanova/resource`;
+const API_POST_URL = `${BACKEND_BASE}/admin/humanova/resource`;
+const API_BASE = `${BACKEND_BASE}/admin/humanova`;
 
 // Google Drive & General Image URL Helper
 const getDisplayImageUrl = (url) => {
@@ -68,17 +69,21 @@ const ResourceAdminPanel = () => {
 
   // Filtering & Pagination State
   const [activeTypeFilter, setActiveTypeFilter] = useState('all');
+  const [filterSchoolId, setFilterSchoolId] = useState(''); // School filter for resource listing
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [limit] = useState(10);
 
-  // School selection state
+  // School selection state (for CREATE form)
   const [schools, setSchools] = useState([]);
   const [schoolsLoading, setSchoolsLoading] = useState(false);
   const [schoolSearch, setSchoolSearch] = useState('');
   const [isSchoolDropdownOpen, setIsSchoolDropdownOpen] = useState(false);
   const schoolDropdownRef = useRef(null);
+
+  // School filter state (for LISTING)
+  const [filterSchoolSearch, setFilterSchoolSearch] = useState('');
 
   const resourceTypes = [
     { value: 'youtube', label: 'YouTube Video', urlField: 'videoUrl', icon: Video },
@@ -87,16 +92,10 @@ const ResourceAdminPanel = () => {
     { value: 'pdf', label: 'PDF Document', urlField: 'pdfUrl', icon: FileText }
   ];
 
-  // Get token from localStorage with fallback keys
+  // Get token from centralized auth
   const getAuthToken = () => {
     if (typeof window === 'undefined') return '';
-    return (
-      localStorage.getItem('corporate_token') ||
-      localStorage.getItem('token') ||
-      localStorage.getItem('school_token') ||
-      localStorage.getItem('website_token') ||
-      ''
-    );
+    return localStorage.getItem('access_token') || '';
   };
 
   // Fetch all schools with pagination
@@ -111,11 +110,12 @@ const ResourceAdminPanel = () => {
       let maxPages = 1;
 
       while (pageNum <= maxPages) {
-        const response = await fetch(`${API_BASE}/superAdmin/schools?page=${pageNum}&limit=100`, {
+        const response = await fetch(`${API_BASE}/schools?page=${pageNum}&limit=100`, {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
+            'Authorization': `Bearer ${token}`,
+            'ngrok-skip-browser-warning': 'true'
           },
         });
 
@@ -202,8 +202,8 @@ const ResourceAdminPanel = () => {
     setTimeout(() => setMessage({ type: '', text: '' }), 4000);
   };
 
-  // Fetch resources from API with Type filter and Pagination
-  const fetchResources = async (page = 1, typeFilter = activeTypeFilter) => {
+  // Fetch resources from API with Type filter, School filter, and Pagination
+  const fetchResources = async (page = 1, typeFilter = activeTypeFilter, schoolId = filterSchoolId) => {
     const token = getAuthToken();
     if (!token) {
       showMessage('error', 'Authentication token missing. Please log in to Corporate Management.');
@@ -216,12 +216,16 @@ const ResourceAdminPanel = () => {
       if (typeFilter && typeFilter !== 'all') {
         queryUrl += `&type=${typeFilter}`;
       }
+      if (schoolId && schoolId.trim()) {
+        queryUrl += `&schoolId=${schoolId.trim()}`;
+      }
 
       const response = await fetch(queryUrl, {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
         }
       });
 
@@ -270,14 +274,21 @@ const ResourceAdminPanel = () => {
   const handleFilterChange = (filterType) => {
     setActiveTypeFilter(filterType);
     setCurrentPage(1);
-    fetchResources(1, filterType);
+    fetchResources(1, filterType, filterSchoolId);
+  };
+
+  // Handle School Filter Change
+  const handleSchoolFilterChange = (schoolId) => {
+    setFilterSchoolId(schoolId);
+    setCurrentPage(1);
+    fetchResources(1, activeTypeFilter, schoolId);
   };
 
   // Handle Page Change
   const handlePageChange = (newPage) => {
     if (newPage < 1 || newPage > totalPages) return;
     setCurrentPage(newPage);
-    fetchResources(newPage, activeTypeFilter);
+    fetchResources(newPage, activeTypeFilter, filterSchoolId);
   };
 
   const handleSubmit = async () => {
@@ -314,7 +325,8 @@ const ResourceAdminPanel = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'ngrok-skip-browser-warning': 'true'
         },
         body: JSON.stringify(payload)
       });
@@ -629,7 +641,7 @@ const ResourceAdminPanel = () => {
 
         {/* Resources Section with Type Filter Tabs */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-6">
-          {/* Header & Type Filter Tabs */}
+          {/* Header & Filters */}
           <div className="space-y-4 border-b border-slate-100 pb-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
               <div>
@@ -637,7 +649,7 @@ const ResourceAdminPanel = () => {
                   <Sparkles size={20} className="text-blue-600" />
                   Resource Library ({totalCount || resources.length})
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">Filter educational resources by media type</p>
+                <p className="text-xs text-slate-500 mt-0.5">Filter by corporate and media type</p>
               </div>
 
               {fetchingResources && (
@@ -647,8 +659,89 @@ const ResourceAdminPanel = () => {
               )}
             </div>
 
-            {/* Filter Tabs */}
-            <div className="flex flex-wrap gap-2 pt-2">
+            {/* Corporate / School Filter */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider shrink-0">
+                <Building2 size={13} />
+                Corporate:
+              </div>
+              <div className="flex flex-wrap gap-2 flex-1">
+                {/* All Corporates button */}
+                <button
+                  onClick={() => { setFilterSchoolSearch(''); handleSchoolFilterChange(''); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    !filterSchoolId
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <Globe size={12} />
+                  All Corporates
+                </button>
+
+                {/* School search input */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={filterSchoolSearch}
+                    onChange={(e) => setFilterSchoolSearch(e.target.value)}
+                    placeholder="Search corporate..."
+                    className="pl-3 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:ring-2 focus:ring-indigo-400 outline-none w-44 text-slate-700"
+                  />
+                </div>
+
+                {/* Corporate pill buttons (filtered by search) */}
+                {schools
+                  .filter(s => {
+                    const name = (s.schoolName || s.name || '').toLowerCase();
+                    return !filterSchoolSearch || name.includes(filterSchoolSearch.toLowerCase());
+                  })
+                  .slice(0, 12)
+                  .map((school) => (
+                    <button
+                      key={school._id}
+                      onClick={() => { setFilterSchoolSearch(''); handleSchoolFilterChange(school._id); }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 max-w-[160px] ${
+                        filterSchoolId === school._id
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-transparent'
+                      }`}
+                    >
+                      <Building2 size={11} className="shrink-0" />
+                      <span className="truncate">{school.schoolName || school.name || school._id}</span>
+                    </button>
+                  ))
+                }
+
+                {schools.length === 0 && schoolsLoading && (
+                  <span className="text-xs text-slate-400 italic flex items-center gap-1">
+                    <RefreshCw size={11} className="animate-spin" /> Loading corporates...
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Active corporate filter badge */}
+            {filterSchoolId && (
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-400 font-medium">Showing resources for:</span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full text-xs font-bold">
+                  <Building2 size={11} />
+                  {schools.find(s => s._id === filterSchoolId)?.schoolName ||
+                   schools.find(s => s._id === filterSchoolId)?.name ||
+                   filterSchoolId}
+                  <button
+                    onClick={() => handleSchoolFilterChange('')}
+                    className="ml-0.5 text-indigo-400 hover:text-indigo-700 transition-colors"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              </div>
+            )}
+
+            {/* Type Filter Tabs */}
+            <div className="flex flex-wrap gap-2 pt-1">
               <button
                 onClick={() => handleFilterChange('all')}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${

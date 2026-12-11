@@ -1,11 +1,13 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { AuthManager } from '@/lib/auth-manager';
+import { SectionManager, SECTION_CONFIG, SECTIONS } from '@/lib/section-manager';
 
-import { 
-  LayoutDashboard, 
-  Users, 
+import {
+  LayoutDashboard,
+  Users,
   Settings,
   Building2,
   Bell,
@@ -18,96 +20,190 @@ import {
   UserCog,
   UserPlus,
   Calendar,
-  icons
+  ClipboardList,
+  ArrowLeftRight,
+  MessageSquare,
+  ShieldPlus,
+  Ticket,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 
-const menuItems = [
-  { 
-    label: 'Main',
-    items: [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
-      // { id: 'analytics', label: 'Analytics', icon: BarChart3, href: '/dashboard/analytics' },
-    ]
-  },
-  {
-    label: 'Management',
-    items: [
-      { id: 'users', label: 'Role Based Users', icon: Users, href: '/dashboard/users' },
-    ]
-  },
-  {
-    label: 'Website Management',
-    items: [
-      { id: 'blogs', label: 'Blog Posts', icon: FileText, href: '/dashboard/blogs' },
-      { id: 'coaches', label: 'All Coaches', icon: UserCog, href: '/dashboard/Allcoaches'}
-    ]
-  },
-  {
-    label: '⚙️ Initial Setup',
-    subtitle: 'Create these first — they are global',
-    items: [
-      { id: 'corporate-features', label: '⚡ Features', icon: Zap, href: '/dashboard/corporate-features' },
-      { id: 'corporate-permissions', label: '🛡️ Permissions', icon: ShieldCheck, href: '/dashboard/corporate-permissions' },
-    ]
-  },
-  {
-    label: '🏢 Org Onboarding',
-    subtitle: 'Follow these steps in order',
-    items: [
-      { id: 'create-org', label: '① Create Organization', icon: Building2, href: '/dashboard/createCorporate' },
-      { id: 'company-config', label: '② Company Config', icon: Settings, href: '/dashboard/company-config' },
-      { id: 'create-admin', label: '③ Create Admin', icon: UserCog, href: '/dashboard/create-admin' },
-      { id: 'create-user', label: '④ Create User', icon: UserPlus, href: '/dashboard/create-user' },
-    ]
-  },
-  {
-    label: '🔧 Org Configuration',
-    subtitle: 'Configure after onboarding',
-    items: [
-      { id: 'org-features', label: 'Org Features', icon: Zap, href: '/dashboard/org-features' },
-      { id: 'user-roles', label: 'User Roles', icon: Users, href: '/dashboard/user-roles' },
-      { id: 'corporate-community', label: 'Corporate Community', icon: Users, href: '/dashboard/corporate-community' },
-      { id: 'role-permissions', label: 'Role Permissions', icon: ShieldCheck, href: '/dashboard/role-permissions' },
-      { id: 'corporate-resources', label: 'Resources', icon: FileText, href: '/dashboard/corporate-resources' },
-      { id: 'corporate-events', label: 'Events', icon: Calendar, href: '/dashboard/corporate-events' },
-      { id: 'corporate-coach-assign', label: 'Coach Assignment', icon: Stethoscope, href: '/dashboard/corporate-coach-assign' },
-    ]
-  },
-  {
-    label: 'School Management',
-    items: [
-      { id: 'School Groups', label: 'School Groups', icon: Building2, href: '/dashboard/school-groups' },
 
-      { id: 'School Posts', label: 'School Posts', icon: Building2, href: '/dashboard/school-posts'},
-      { id: 'Get School Details', label: 'Get School Post details', icon: Building2, href: '/dashboard/get-community'},
-      { id: 'Active Challange', label: 'Active Challange', icon: Flame, href: '/dashboard/active-challange'},
-      { id: 'Add Resources', label: 'Add Resources', icon: Building2, href: '/dashboard/add-resource'},
-      { id: 'Add Equipment', label: 'Add Equipment', icon: Stethoscope, href: '/dashboard/add-equipment'},
-      { id: 'Coach Assign', label: 'Coach Assign', icon: Building2, href: '/dashboard/coach-assign'},
-      { id: 'Add Daily Tips', label: 'Add Daily Tips', icon: Building2, href: '/dashboard/add-tips'},
-      { id: 'Create Program', label:'Create Program', icon: Building2 , href:'/dashboard/create-program'},
-      { id: 'Quiz Modules', label: 'Quiz Modules', icon: Building2, href: '/dashboard/quiz-modules'},
-      // { id: 'All Schools', label: 'All Schools', icon: Building2, href: '/dashboard/all-school'},
-      // { id: 'billing', label: 'Billing', icon: CreditCard, href: '/dashboard/billing' },
-      { id: 'notifications', label: 'Notifications', icon: Bell, href: '/dashboard/notifications' },
-      { id: 'settings', label: 'Settings', icon: Settings, href: '/dashboard/settings' },
-      { id: 'help', label: 'Help & Support', icon: HelpCircle, href: '/dashboard/help' },
-    ]
-  }
-];
+// ─── Shared group: user queries / delete-profile requests ──────────────────
+// Added to every section. Remove from a section below if not needed there.
+
+const SUPPORT_GROUP = {
+  label: 'Support',
+  items: [
+    { id: 'queries', label: 'User Queries', icon: MessageSquare, href: '/dashboard/contact-support' },
+  ],
+};
+
+// ─── Shared group: promo codes ─────────────────────────────────────────────
+// Added to every section. Remove from a section below if not needed there.
+
+const PROMO_GROUP = {
+  label: 'Promotions',
+  items: [
+    { id: 'promo-codes', label: 'Promo Codes', icon: Ticket, href: '/dashboard/promo-codes' },
+  ],
+};
+
+// ─── All menu items grouped by section ─────────────────────────────────────
+
+const SECTION_MENUS = {
+  [SECTIONS.CORPORATE]: [
+    {
+      label: 'Main',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
+      ],
+    },
+    {
+      label: '⚙️ Initial Setup',
+      subtitle: 'Create these first — they are global',
+      items: [
+        { id: 'corporate-features', label: '⚡ Features', icon: Zap, href: '/dashboard/corporate-features' },
+        { id: 'corporate-permissions', label: '🛡️ Permissions', icon: ShieldCheck, href: '/dashboard/corporate-permissions' },
+      ],
+    },
+    {
+      label: '🏢 Org Onboarding',
+      subtitle: 'Follow these steps in order',
+      items: [
+        { id: 'create-org', label: '① Create Organization', icon: Building2, href: '/dashboard/createCorporate' },
+        { id: 'company-config', label: '② Company Config', icon: Settings, href: '/dashboard/company-config' },
+        { id: 'create-admin', label: '③ Create Admin', icon: UserCog, href: '/dashboard/create-admin' },
+        { id: 'create-user', label: '④ Create User', icon: UserPlus, href: '/dashboard/create-user' },
+      ],
+    },
+    {
+      label: '🔧 Org Configuration',
+      subtitle: 'Configure after onboarding',
+      items: [
+        { id: 'org-features', label: 'Org Features', icon: Zap, href: '/dashboard/org-features' },
+        { id: 'role-management', label: '🛡️ Role Management', icon: ShieldPlus, href: '/dashboard/role-management' },
+        { id: 'admin-roles', label: '🔐 Admin RBAC', icon: ShieldCheck, href: '/dashboard/admin-roles' },
+        { id: 'corporate-community', label: 'Corporate Community', icon: Users, href: '/dashboard/corporate-community' },
+        { id: 'corporate-resources', label: 'Resources', icon: FileText, href: '/dashboard/corporate-resources' },
+        { id: 'corporate-events', label: 'Events', icon: Calendar, href: '/dashboard/corporate-events' },
+        { id: 'corporate-surveys', label: 'Surveys', icon: ClipboardList, href: '/dashboard/corporate-surveys' },
+        { id: 'corporate-coach-assign', label: 'Coach Assignment', icon: Stethoscope, href: '/dashboard/corporate-coach-assign' },
+        
+      ],
+    },
+    PROMO_GROUP,
+    SUPPORT_GROUP,
+  ],
+
+  [SECTIONS.SCHOOL]: [
+    {
+      label: 'Main',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
+      ],
+    },
+    {
+      label: 'Management',
+      items: [
+        { id: 'users', label: 'Role Based Users', icon: Users, href: '/dashboard/users' },
+      ],
+    },
+    {
+      label: 'School Management',
+      items: [
+        { id: 'school-groups', label: 'School Groups', icon: Building2, href: '/dashboard/school-groups' },
+        { id: 'school-posts', label: 'School Posts', icon: Building2, href: '/dashboard/school-posts' },
+        { id: 'get-community', label: 'School Post Details', icon: Building2, href: '/dashboard/get-community' },
+        { id: 'active-challange', label: 'Active Challenge', icon: Flame, href: '/dashboard/active-challange' },
+        { id: 'add-resource', label: 'Add Resources', icon: Building2, href: '/dashboard/add-resource' },
+        { id: 'add-equipment', label: 'Add Equipment', icon: Stethoscope, href: '/dashboard/add-equipment' },
+        { id: 'coach-assign', label: 'Coach Assign', icon: Building2, href: '/dashboard/coach-assign' },
+        { id: 'add-tips', label: 'Add Daily Tips', icon: Building2, href: '/dashboard/add-tips' },
+        { id: 'create-program', label: 'Create Program', icon: Building2, href: '/dashboard/create-program' },
+        { id: 'quiz-modules', label: 'Quiz Modules', icon: Building2, href: '/dashboard/quiz-modules' },
+      ],
+    },
+    PROMO_GROUP,
+    SUPPORT_GROUP,
+    {
+      label: 'Other',
+      items: [
+        { id: 'notifications', label: 'Notifications', icon: Bell, href: '/dashboard/notifications' },
+        { id: 'settings', label: 'Settings', icon: Settings, href: '/dashboard/settings' },
+        { id: 'help', label: 'Help & Support', icon: HelpCircle, href: '/dashboard/help' },
+      ],
+    },
+  ],
+
+  
+  [SECTIONS.WEBSITE]: [
+    {
+      label: 'Main',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/dashboard' },
+      ],
+    },
+    {
+      label: 'Website Management',
+      items: [
+        { id: 'blogs', label: 'Blog Posts', icon: FileText, href: '/dashboard/blogs' },
+        { id: 'coaches', label: 'All Coaches', icon: UserCog, href: '/dashboard/Allcoaches' },
+        { id: 'all-users', label: 'All Users', icon: Users, href: '/dashboard/users' },
+      ],
+    },
+    PROMO_GROUP,
+    SUPPORT_GROUP,
+  ],
+};
+
+// ─── Sidebar Component ──────────────────────────────────────────────────────
 
 export default function Sidebar({ isOpen }) {
   const pathname = usePathname();
+  const router = useRouter();
+
+  const currentUser = typeof window !== 'undefined' ? AuthManager.getUser() : null;
+  const activeSection = typeof window !== 'undefined' ? SectionManager.getSection() : null;
+  const sectionConfig = activeSection ? SECTION_CONFIG[activeSection] : null;
+  const menuItems = activeSection ? (SECTION_MENUS[activeSection] || []) : [];
+
+  const userInitials = currentUser?.name
+    ? currentUser.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+    : 'SA';
+
+  const handleSwitchSection = () => {
+    SectionManager.clearSection();
+    router.push('/dashboard/select');
+  };
 
   return (
-    <aside className={`${isOpen ? 'w-64' : 'w-0'} border-r bg-background transition-all duration-300 overflow-hidden`}>
+    <aside
+      className={`${isOpen ? 'w-64' : 'w-0'} border-r bg-background transition-all duration-300 overflow-hidden flex-shrink-0`}
+    >
       <div className="flex h-full flex-col">
-        {/* Logo/Brand */}
-        <div className="flex h-14 items-center border-b px-4">
-          <h2 className="text-lg font-semibold">Admin Panel</h2>
+        {/* Logo/Brand + Section chip */}
+        <div className="flex h-14 items-center gap-2 border-b px-4">
+          <h2 className="text-base font-semibold truncate flex-1">Admin Panel</h2>
+          {sectionConfig && (
+            <span
+              style={{
+                background: sectionConfig.bgLight,
+                color: sectionConfig.color,
+                fontSize: 10,
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: 99,
+                letterSpacing: '0.3px',
+                whiteSpace: 'nowrap',
+                textTransform: 'uppercase',
+              }}
+            >
+              {sectionConfig.icon} {sectionConfig.label}
+            </span>
+          )}
         </div>
 
         {/* Navigation */}
@@ -127,11 +223,11 @@ export default function Sidebar({ isOpen }) {
                   {section.items.map((item) => {
                     const Icon = item.icon;
                     const isActive = pathname === item.href;
-                    
+
                     return (
                       <Link key={item.id} href={item.href}>
                         <Button
-                          variant={isActive ? "secondary" : "ghost"}
+                          variant={isActive ? 'secondary' : 'ghost'}
                           className="w-full justify-start"
                         >
                           <Icon className="mr-2 h-4 w-4" />
@@ -147,15 +243,50 @@ export default function Sidebar({ isOpen }) {
           </nav>
         </div>
 
+        {/* Switch Section Button */}
+        <div className="border-t px-3 py-3">
+          <button
+            onClick={handleSwitchSection}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 12px',
+              borderRadius: 10,
+              border: '1.5px dashed #e5e7eb',
+              background: 'transparent',
+              cursor: 'pointer',
+              fontSize: 13,
+              fontWeight: 500,
+              color: '#6b7280',
+              transition: 'all 0.15s',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.borderColor = '#6366f1';
+              e.currentTarget.style.color = '#6366f1';
+              e.currentTarget.style.background = '#f0f0ff';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.borderColor = '#e5e7eb';
+              e.currentTarget.style.color = '#6b7280';
+              e.currentTarget.style.background = 'transparent';
+            }}
+          >
+            <ArrowLeftRight size={14} />
+            Switch Section
+          </button>
+        </div>
+
         {/* User Profile at Bottom */}
-        <div className="mt-auto border-t p-4">
+        <div className="border-t p-4">
           <div className="flex items-center gap-3">
             <Avatar className="h-9 w-9">
-              <AvatarFallback>AD</AvatarFallback>
+              <AvatarFallback>{userInitials}</AvatarFallback>
             </Avatar>
             <div className="flex-1 overflow-hidden">
-              <p className="text-sm font-medium truncate">Admin User</p>
-              <p className="text-xs text-muted-foreground truncate">admin@example.com</p>
+              <p className="text-sm font-medium truncate">{currentUser?.name || 'Super Admin'}</p>
+              <p className="text-xs text-muted-foreground truncate">{currentUser?.email || ''}</p>
             </div>
           </div>
         </div>

@@ -1,58 +1,246 @@
 'use client'
 import React, { useState, useEffect } from 'react';
-import { FileText, BarChart3, Image as ImageIcon, X, Plus, Upload, RefreshCw, MessageSquare, Users, CheckCircle2, Send, Building2, Globe } from 'lucide-react';
-import { createPost, getCommunityGroups, } from '@/lib/corporateCommunity';
+import {
+  FileText, BarChart3, Image as ImageIcon, X, Plus, Upload, RefreshCw,
+  MessageSquare, Users, CheckCircle2, Send, Building2, Globe, Pencil, Trash2, AlertCircle
+} from 'lucide-react';
+import {
+  createPost,
+  getCommunityGroups,
+  createCommunityGroup,
+  updateCommunityGroup,
+  deleteCommunityGroup
+} from '@/lib/corporateCommunity';
 
-const corporateCommunity = () => {
+/* ---------- Reusable modal ---------- */
+const Modal = ({ title, onClose, busy = false, children }) => {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [busy, onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl"
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+          <h3 className="text-xl font-bold text-gray-900">{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="p-6">{children}</div>
+      </div>
+    </div>
+  );
+};
+
+const CorporateCommunity = () => {
+  /* ---------- Post state ---------- */
   const [postType, setPostType] = useState('text');
   const [message, setMessage] = useState('');
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [image, setImage] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [selectedGroups, setSelectedGroups] = useState([]);
-  const [availableGroups, setAvailableGroups] = useState([]);
   const [schoolId, setSchoolId] = useState('');
-  const [postScope, setPostScope] = useState('global'); 
+  const [postScope, setPostScope] = useState('global');
   const [loading, setLoading] = useState(false);
+
+  /* ---------- Groups state ---------- */
+  const [availableGroups, setAvailableGroups] = useState([]);
   const [loadingGroups, setLoadingGroups] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
+
+  /* ---------- Group modal state ---------- */
+  const [groupModal, setGroupModal] = useState(null); // { mode: 'create' | 'edit', group? }
+  const [groupName, setGroupName] = useState('');
+  const [groupDescription, setGroupDescription] = useState('');
+  const [groupCoverImage, setGroupCoverImage] = useState(null);
+  const [coverPreview, setCoverPreview] = useState(null);
+  const [savingGroup, setSavingGroup] = useState(false);
+  const [groupModalError, setGroupModalError] = useState('');
+
+  /* ---------- Delete modal state ---------- */
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  /* ---------- Toast ---------- */
+  const [toast, setToast] = useState(null); // { type: 'success' | 'error', text }
+
+  const showToast = (type, text) => setToast({ type, text });
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     fetchCommunityGroups();
   }, []);
 
+  // Local preview for newly picked cover image
+  useEffect(() => {
+    if (!groupCoverImage) {
+      setCoverPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(groupCoverImage);
+    setCoverPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [groupCoverImage]);
+
   const fetchCommunityGroups = async () => {
     setLoadingGroups(true);
     try {
       const result = await getCommunityGroups();
-      console.log('Groups fetched:', result);
       if (result.success) {
         setAvailableGroups(result.data || []);
       } else {
-        console.error('Error fetching groups:', result.error);
-        setErrorMessage(result.error || 'Failed to fetch groups');
+        showToast('error', result.error || 'Failed to fetch groups');
         setAvailableGroups([]);
       }
     } catch (error) {
-      console.error('Exception fetching groups:', error);
-      setErrorMessage('Failed to fetch groups');
+      showToast('error', 'Failed to fetch groups');
       setAvailableGroups([]);
     }
     setLoadingGroups(false);
   };
 
+  /* ---------- Group modal handlers ---------- */
+  const resetGroupForm = () => {
+    setGroupName('');
+    setGroupDescription('');
+    setGroupCoverImage(null);
+    setGroupModalError('');
+  };
+
+  const openCreateGroup = () => {
+    resetGroupForm();
+    setGroupModal({ mode: 'create' });
+  };
+
+  const openEditGroup = (group) => {
+    setGroupName(group.name || '');
+    setGroupDescription(group.description || '');
+    setGroupCoverImage(null);
+    setGroupModalError('');
+    setGroupModal({ mode: 'edit', group });
+  };
+
+  const closeGroupModal = () => {
+    if (savingGroup) return;
+    setGroupModal(null);
+    resetGroupForm();
+  };
+
+  const handleSaveGroup = async (e) => {
+    e.preventDefault();
+    setGroupModalError('');
+
+    if (!groupName.trim() || !groupDescription.trim()) {
+      setGroupModalError('Group name and description are required');
+      return;
+    }
+
+    const isEdit = groupModal?.mode === 'edit';
+    setSavingGroup(true);
+
+    try {
+      const result = isEdit
+        ? await updateCommunityGroup(
+            groupModal.group._id,
+            groupName.trim(),
+            groupDescription.trim(),
+            groupCoverImage
+          )
+        : await createCommunityGroup(
+            groupName.trim(),
+            groupDescription.trim(),
+            groupCoverImage
+          );
+
+      if (result.success) {
+        showToast('success', isEdit ? 'Group updated successfully' : 'Group created successfully');
+        setGroupModal(null);
+        resetGroupForm();
+        await fetchCommunityGroups();
+      } else {
+        setGroupModalError(result.error || `Failed to ${isEdit ? 'update' : 'create'} group`);
+      }
+    } catch (error) {
+      setGroupModalError(error.message || `Failed to ${isEdit ? 'update' : 'create'} group`);
+    } finally {
+      setSavingGroup(false);
+    }
+  };
+
+  /* ---------- Delete modal handlers ---------- */
+  const openDeleteGroup = (group) => {
+    setDeleteError('');
+    setDeleteTarget(group);
+  };
+
+  const closeDeleteModal = () => {
+    if (deletingGroup) return;
+    setDeleteTarget(null);
+    setDeleteError('');
+  };
+
+  const confirmDeleteGroup = async () => {
+    if (!deleteTarget) return;
+    setDeletingGroup(true);
+    setDeleteError('');
+
+    try {
+      const result = await deleteCommunityGroup(deleteTarget._id);
+
+      if (result.success) {
+        showToast('success', `"${deleteTarget.name}" deleted`);
+        setSelectedGroups((prev) => prev.filter((id) => id !== deleteTarget._id));
+        setDeleteTarget(null);
+        await fetchCommunityGroups();
+      } else {
+        setDeleteError(result.error || 'Failed to delete group');
+      }
+    } catch (error) {
+      setDeleteError(error.message || 'Failed to delete group');
+    } finally {
+      setDeletingGroup(false);
+    }
+  };
+
+  /* ---------- Post handlers ---------- */
   const handleGroupToggle = (groupId) => {
-    setSelectedGroups(prev => 
-      prev.includes(groupId) 
-        ? prev.filter(id => id !== groupId)
-        : [...prev, groupId]
+    setSelectedGroups((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId]
     );
   };
 
-  const addPollOption = () => {
-    setPollOptions([...pollOptions, '']);
-  };
+  const addPollOption = () => setPollOptions([...pollOptions, '']);
 
   const removePollOption = (index) => {
     if (pollOptions.length > 2) {
@@ -71,9 +259,7 @@ const corporateCommunity = () => {
     if (file) {
       setImage(file);
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result);
-      };
+      reader.onloadend = () => setImagePreview(reader.result);
       reader.readAsDataURL(file);
     }
   };
@@ -101,35 +287,29 @@ const corporateCommunity = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setSuccessMessage('');
-    setErrorMessage('');
+    setToast(null);
 
     try {
-
       if (!message.trim()) {
-        setErrorMessage('Message is required');
-        setLoading(false);
+        showToast('error', 'Message is required');
         return;
       }
 
       if (postScope === 'school' && !schoolId.trim()) {
-        setErrorMessage('School ID is required for school-specific posts');
-        setLoading(false);
+        showToast('error', 'School ID is required for school-specific posts');
         return;
       }
 
       if (postType === 'poll') {
-        const validOptions = pollOptions.filter(opt => opt.trim() !== '');
+        const validOptions = pollOptions.filter((opt) => opt.trim() !== '');
         if (validOptions.length < 2) {
-          setErrorMessage('Poll must have at least 2 options');
-          setLoading(false);
+          showToast('error', 'Poll must have at least 2 options');
           return;
         }
       }
 
       if (postType === 'image' && !image) {
-        setErrorMessage('Please select an image');
-        setLoading(false);
+        showToast('error', 'Please select an image');
         return;
       }
 
@@ -144,40 +324,65 @@ const corporateCommunity = () => {
       }
 
       if (postType === 'poll') {
-        postData.pollOptions = pollOptions.filter(opt => opt.trim() !== '');
+        postData.pollOptions = pollOptions.filter((opt) => opt.trim() !== '');
       }
 
       if (postType === 'image') {
         postData.image = image;
       }
 
-      console.log('Submitting post:', postData);
-
       const result = await createPost(postData);
-      
-      console.log('Post result:', result);
 
       if (result.success) {
-        setSuccessMessage(`Post created successfully! ${postScope === 'school' ? '(Posted to specific school)' : '(Posted globally)'} 🎉`);
+        showToast(
+          'success',
+          `Post created successfully! ${postScope === 'school' ? '(Posted to specific school)' : '(Posted globally)'}`
+        );
         resetForm();
-        
-        setTimeout(() => {
-          setSuccessMessage('');
-        }, 5000);
       } else {
-        setErrorMessage(result.error || 'Failed to create post');
+        showToast('error', result.error || 'Failed to create post');
       }
-
     } catch (error) {
-      console.error('Exception creating post:', error);
-      setErrorMessage(error.message || 'Failed to create post');
+      showToast('error', error.message || 'Failed to create post');
     } finally {
       setLoading(false);
     }
   };
 
+  const isEditMode = groupModal?.mode === 'edit';
+  const existingCover = isEditMode ? groupModal.group.coverImage : null;
+
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 pb-12">
+      {/* Toast */}
+      {toast && (
+        <div className="fixed top-4 right-4 z-[60] max-w-sm w-[calc(100%-2rem)]">
+          <div
+            className={`flex items-start gap-3 p-4 rounded-xl shadow-xl border ${
+              toast.type === 'success'
+                ? 'bg-green-50 border-green-300 text-green-800'
+                : 'bg-red-50 border-red-300 text-red-800'
+            }`}
+            role="status"
+          >
+            {toast.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+            )}
+            <span className="flex-1 text-sm font-semibold">{toast.text}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="p-1 rounded hover:bg-black/5"
+              aria-label="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="w-full px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-8">
@@ -186,12 +391,89 @@ const corporateCommunity = () => {
               <MessageSquare className="w-8 h-8 text-white" />
             </div>
             <div>
-              <h1 className="text-4xl sm:text-5xl font-bold text-gray-900">
-                Community Hub
-              </h1>
+              <h1 className="text-4xl sm:text-5xl font-bold text-gray-900">Community Hub</h1>
               <p className="text-gray-600 mt-2 font-medium">Create and share posts with your community</p>
             </div>
           </div>
+        </div>
+
+        {/* Manage Community Groups */}
+        <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-6 sm:p-8 mb-6">
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-6">
+            <div className="flex items-center gap-3">
+              <div className="w-1 h-8 bg-indigo-600 rounded-full"></div>
+              <h2 className="text-2xl font-bold text-gray-900">Community Groups</h2>
+              <span className="text-sm font-semibold text-gray-500 bg-gray-100 px-2.5 py-1 rounded-full">
+                {availableGroups.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={openCreateGroup}
+              className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-all shadow"
+            >
+              <Plus className="w-5 h-5" />
+              New Group
+            </button>
+          </div>
+
+          {loadingGroups ? (
+            <div className="text-gray-500 text-sm py-10 text-center">
+              <RefreshCw className="w-6 h-6 mx-auto mb-2 animate-spin text-indigo-600" />
+              Loading groups...
+            </div>
+          ) : availableGroups.length === 0 ? (
+            <div className="text-center py-10 border-2 border-dashed border-gray-300 rounded-xl">
+              <Users className="w-10 h-10 mx-auto mb-3 text-gray-400" />
+              <p className="text-gray-600 font-semibold mb-1">No groups yet</p>
+              <p className="text-sm text-gray-500 mb-4">Create your first community group to start posting.</p>
+              <button
+                type="button"
+                onClick={openCreateGroup}
+                className="px-5 py-2.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700"
+              >
+                Create Group
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {availableGroups.map((group) => (
+                <div
+                  key={group._id}
+                  className="flex flex-col border border-gray-200 rounded-xl overflow-hidden hover:shadow-md transition-all bg-white"
+                >
+                  <img
+                    src={group.coverImage || '/placeholder.png'}
+                    alt={group.name}
+                    className="w-full h-32 object-cover bg-gray-100"
+                  />
+                  <div className="flex-1 p-4">
+                    <p className="font-bold text-gray-900 truncate">{group.name}</p>
+                    <p className="text-sm text-gray-500 mt-1 line-clamp-2">{group.description}</p>
+                    <p className="text-xs text-indigo-600 font-semibold mt-2">{group.postCount || 0} posts</p>
+                  </div>
+                  <div className="flex gap-2 p-4 pt-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditGroup(group)}
+                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-all"
+                    >
+                      <Pencil className="w-4 h-4" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDeleteGroup(group)}
+                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg bg-red-50 text-red-700 hover:bg-red-100 transition-all"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Create Post Form */}
@@ -201,6 +483,7 @@ const corporateCommunity = () => {
             <h2 className="text-2xl sm:text-3xl font-bold text-gray-900">Create Post</h2>
           </div>
 
+         
           <form onSubmit={handleSubmit}>
             {/* Post Scope Selection */}
             <div className="mb-6">
@@ -233,7 +516,6 @@ const corporateCommunity = () => {
               </div>
             </div>
 
-            
             {postScope === 'school' && (
               <div className="mb-6">
                 <label htmlFor="schoolId" className="block text-sm font-semibold text-gray-700 mb-3">
@@ -251,7 +533,7 @@ const corporateCommunity = () => {
                 <p className="text-xs text-gray-500 mt-2">This post will only be visible to the specified school</p>
               </div>
             )}
-            
+
             {/* Post Type Selection */}
             <div className="mb-6">
               <label className="block text-sm font-semibold text-gray-700 mb-3">Post Type</label>
@@ -293,7 +575,7 @@ const corporateCommunity = () => {
                 required
               />
             </div>
-            
+
             {/* Poll Options */}
             {postType === 'poll' && (
               <div className="mb-6">
@@ -370,66 +652,52 @@ const corporateCommunity = () => {
               </div>
             )}
 
-            {/* Groups Selection */}
+            {/* Groups Selection (select only, manage above) */}
             <div className="mb-6">
               <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
                 <Users className="w-4 h-4" />
-                Select Groups (Optional)
+                Post to Groups (Optional)
               </label>
               {loadingGroups ? (
-                <div className="text-gray-500 text-sm py-6 text-center">
-                  <RefreshCw className="w-6 h-6 mx-auto mb-2 animate-spin text-indigo-600" />
+                <div className="text-gray-500 text-sm py-4 text-center">
+                  <RefreshCw className="w-5 h-5 mx-auto mb-2 animate-spin text-indigo-600" />
                   Loading groups...
                 </div>
-              ) : (
-                <div className="border-2 border-gray-300 rounded-xl p-4 max-h-64 overflow-y-auto bg-gray-50">
-                  {availableGroups.length > 0 ? (
-                    <div className="space-y-2">
-                      {availableGroups.map((group) => (
-                        <label key={group._id} className="flex items-center space-x-3 cursor-pointer hover:bg-white p-3 rounded-lg transition-all">
-                          <input
-                            type="checkbox"
-                            checked={selectedGroups.includes(group._id)}
-                            onChange={() => handleGroupToggle(group._id)}
-                            className="w-5 h-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
-                          />
-                          <div className="flex-1">
-                            <span className="text-sm font-semibold text-gray-800">{group.name}</span>
-                            {group.description && (
-                              <p className="text-xs text-gray-500 mt-0.5">{group.description}</p>
-                            )}
-                            <p className="text-xs text-indigo-600 mt-1 font-medium">{group.membersCount || 0} members</p>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 text-center py-6">No groups available</p>
-                  )}
+              ) : availableGroups.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {availableGroups.map((group) => {
+                    const active = selectedGroups.includes(group._id);
+                    return (
+                      <button
+                        key={group._id}
+                        type="button"
+                        onClick={() => handleGroupToggle(group._id)}
+                        className={`flex items-center gap-2 pl-1.5 pr-4 py-1.5 rounded-full border-2 text-sm font-semibold transition-all ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow'
+                            : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-400'
+                        }`}
+                      >
+                        <img
+                          src={group.coverImage || '/placeholder.png'}
+                          alt=""
+                          className="w-7 h-7 rounded-full object-cover bg-gray-100"
+                        />
+                        {group.name}
+                        {active && <CheckCircle2 className="w-4 h-4" />}
+                      </button>
+                    );
+                  })}
                 </div>
+              ) : (
+                <p className="text-sm text-gray-500">No groups available. Create one above.</p>
               )}
               {selectedGroups.length > 0 && (
-                <div className="flex items-center gap-2 mt-3 bg-green-50 px-4 py-2 rounded-lg border border-green-200">
-                  <CheckCircle2 className="w-4 h-4 text-green-600" />
-                  <p className="text-sm text-green-700 font-semibold">{selectedGroups.length} group(s) selected</p>
-                </div>
+                <p className="text-sm text-green-700 font-semibold mt-3">
+                  {selectedGroups.length} group(s) selected
+                </p>
               )}
             </div>
-
-            {/* Success/Error Messages */}
-            {successMessage && (
-              <div className="mb-6 p-4 bg-green-50 border border-green-300 text-green-700 rounded-xl flex items-center gap-3">
-                <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-                <span className="font-semibold">{successMessage}</span>
-              </div>
-            )}
-
-            {errorMessage && (
-              <div className="mb-6 p-4 bg-red-50 border border-red-300 text-red-700 rounded-xl flex items-center gap-3">
-                <X className="w-5 h-5 flex-shrink-0" />
-                <span className="font-semibold">{errorMessage}</span>
-              </div>
-            )}
 
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
@@ -462,8 +730,154 @@ const corporateCommunity = () => {
           </form>
         </div>
       </div>
+
+      {/* Create / Edit Group Modal */}
+      {groupModal && (
+        <Modal
+          title={isEditMode ? 'Edit Community Group' : 'Create Community Group'}
+          onClose={closeGroupModal}
+          busy={savingGroup}
+        >
+          <form onSubmit={handleSaveGroup} className="space-y-5">
+            {groupModalError && (
+              <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-300 text-red-700 rounded-xl text-sm font-semibold">
+                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                <span>{groupModalError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Group Name *</label>
+              <input
+                type="text"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                placeholder="Enter group name"
+                className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                autoFocus
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Description *</label>
+              <textarea
+                value={groupDescription}
+                onChange={(e) => setGroupDescription(e.target.value)}
+                placeholder="Describe your community group"
+                rows={3}
+                className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Cover Image</label>
+
+              {(coverPreview || existingCover) && (
+                <div className="relative mb-3 rounded-xl overflow-hidden border-2 border-gray-300">
+                  <img
+                    src={coverPreview || existingCover}
+                    alt="Cover preview"
+                    className="w-full h-40 object-cover bg-gray-100"
+                  />
+                  {coverPreview && (
+                    <button
+                      type="button"
+                      onClick={() => setGroupCoverImage(null)}
+                      className="absolute top-2 right-2 p-2 bg-red-500 text-white rounded-lg hover:bg-red-600 shadow"
+                      aria-label="Remove new image"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer text-gray-700 font-semibold hover:border-indigo-500 hover:bg-gray-50 transition-all">
+                <Upload className="w-5 h-5 text-indigo-600" />
+                {coverPreview || existingCover ? 'Change image' : 'Upload image'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => setGroupCoverImage(e.target.files?.[0] || null)}
+                />
+              </label>
+              {isEditMode && !coverPreview && (
+                <p className="text-xs text-gray-500 mt-2">Leave empty to keep current image.</p>
+              )}
+            </div>
+
+            <div className="flex gap-3 justify-end pt-2">
+              <button
+                type="button"
+                onClick={closeGroupModal}
+                disabled={savingGroup}
+                className="px-6 py-3 border-2 border-gray-300 text-gray-700 rounded-xl font-semibold hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingGroup}
+                className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {savingGroup && <RefreshCw className="w-4 h-4 animate-spin" />}
+                {savingGroup
+                  ? isEditMode ? 'Saving...' : 'Creating...'
+                  : isEditMode ? 'Save Changes' : 'Create Group'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Delete Confirm Modal */}
+      {deleteTarget && (
+        <Modal title="Delete group?" onClose={closeDeleteModal} busy={deletingGroup}>
+          <div className="flex items-start gap-4 mb-5">
+            <div className="p-3 bg-red-100 rounded-full flex-shrink-0">
+              <Trash2 className="w-6 h-6 text-red-600" />
+            </div>
+            <div>
+              <p className="text-gray-800">
+                You are about to delete <span className="font-bold">"{deleteTarget.name}"</span>.
+              </p>
+              <p className="text-sm text-gray-500 mt-1">This action cannot be undone.</p>
+            </div>
+          </div>
+
+          {deleteError && (
+            <div className="flex items-start gap-2 p-3 mb-5 bg-red-50 border border-red-300 text-red-700 rounded-xl text-sm font-semibold">
+              <AlertCircle className="w-5 h-5 flex-shrink-0" />
+              <span>{deleteError}</span>
+            </div>
+          )}
+
+          <div className="flex gap-3 justify-end">
+            <button
+              type="button"
+              onClick={closeDeleteModal}
+              disabled={deletingGroup}
+              className="px-6 py-3 border-2 border-gray-300 text-gray-700 rounded-xl font-semibold hover:bg-gray-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteGroup}
+              disabled={deletingGroup}
+              className="flex items-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 disabled:opacity-50"
+            >
+              {deletingGroup && <RefreshCw className="w-4 h-4 animate-spin" />}
+              {deletingGroup ? 'Deleting...' : 'Yes, Delete'}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };
 
-export default corporateCommunity;
+export default CorporateCommunity;

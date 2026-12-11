@@ -1,7 +1,7 @@
 export const API_BASE_URL = "http://localhost:3000/api/v1";
 
 export const getHeaders = () => {
-  const token = localStorage.getItem("token");
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
   const headers = {
     "Content-Type": "application/json",
   };

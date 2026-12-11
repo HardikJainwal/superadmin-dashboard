@@ -1,10 +1,12 @@
 const API_BASE_URL = "http://69.62.74.102:3000/api/v1";
 const API_BASE_temp_URL = "http://localhost:3000/api/v1";
+const SCHOOLS_API_URL = '/api/proxy/admin/humanova';
 
 const getHeaders = () => {
-  const token = localStorage.getItem('token');
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
   const headers = {
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
   };
   
   if (token) {
@@ -17,23 +19,36 @@ const getHeaders = () => {
 // Get all schools with post counts
 export const getAllSchools = async () => {
   try {
-    const response = await fetch(`${API_BASE_URL}/superAdmin/schools`, {
-      method: 'GET',
-      headers: getHeaders(),
-    });
+    let allSchools = [];
+    let currentPage = 1;
+    let totalPages = 1;
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+    while (currentPage <= totalPages) {
+      const response = await fetch(`${SCHOOLS_API_URL}/schools?page=${currentPage}&limit=100`, {
+        method: 'GET',
+        headers: {
+          ...getHeaders(),
+          'ngrok-skip-browser-warning': 'true',
+        },
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+      }
+
+      const result = await response.json();
+      allSchools = [...allSchools, ...(result.schools || result.data || [])];
+      totalPages = result.totalPages || 1;
+      currentPage++;
     }
 
-    const result = await response.json();
     return {
       success: true,
-      data: result.schools || [],
-      total: result.total || 0,
-      page: result.page || 1,
-      totalPages: result.totalPages || 1
+      data: allSchools,
+      total: allSchools.length,
+      page: 1,
+      totalPages,
     };
   } catch (error) {
     console.error('Error fetching schools:', error);
@@ -47,7 +62,7 @@ export const getAllSchools = async () => {
 // Edit community post
 export const editCommunityPost = async (postId, formData) => {
   try {
-    const token = localStorage.getItem('token');
+    const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : '';
     const headers = {};
     
     if (token) {

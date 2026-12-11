@@ -1,84 +1,57 @@
-export const BACKENDS = {
-  SCHOOL: 'school',
-  CORPORATE: 'corporate',
-  WEBSITE: 'website'
-};
+// Centralized Auth Manager — single login for all backends
+// Backend is proxied via ngrok: https://marlon-illuminating-raspingly.ngrok-free.dev
 
-export const BACKEND_CONFIG = {
-  [BACKENDS.SCHOOL]: {
-    name: 'School Management',
-    url: 'https://schoolapi.devdoot.org',
-    apiPath: '/api/v1/superAdmin',
-    color: 'blue'
-  },
-  [BACKENDS.CORPORATE]: {
-    name: 'Corporate Management',
-    url: 'https://api.humanova.live',
-    apiPath: '/api/v1/superAdmin',
-    color: 'purple'
-  },
-  [BACKENDS.WEBSITE]: {
-    name: 'Website Management',
-    url: 'https://api.devdoot.org',
-    apiPath: '/api/v1/superAdmin',
-    color: 'green'
-  }
-};
+export const CENTRAL_API_BASE = 'https://admin.devdoot.org';
 
 export const AuthManager = {
-  setToken: (backend, token) => {
-    localStorage.setItem(`${backend}_token`, token);
+  // ---------- Access Token ----------
+  setToken: (token) => {
+    localStorage.setItem('access_token', token);
   },
-  
-  getToken: (backend) => {
-    return localStorage.getItem(`${backend}_token`);
+
+  getToken: () => {
+    return localStorage.getItem('access_token');
   },
-  
-  setRole: (backend, role) => {
-    localStorage.setItem(`${backend}_role`, role);
+
+  // ---------- Refresh Token ----------
+  setRefreshToken: (token) => {
+    localStorage.setItem('refresh_token', token);
   },
-  
-  getRole: (backend) => {
-    return localStorage.getItem(`${backend}_role`);
+
+  getRefreshToken: () => {
+    return localStorage.getItem('refresh_token');
   },
-  
-  setUser: (backend, user) => {
-    localStorage.setItem(`${backend}_user`, JSON.stringify(user));
+
+  // ---------- User ----------
+  setUser: (user) => {
+    localStorage.setItem('auth_user', JSON.stringify(user));
   },
-  
-  getUser: (backend) => {
-    const user = localStorage.getItem(`${backend}_user`);
+
+  getUser: () => {
+    const user = localStorage.getItem('auth_user');
     return user ? JSON.parse(user) : null;
   },
-  
-  setCurrentBackend: (backend) => {
-    localStorage.setItem('current_backend', backend);
+
+  // ---------- Auth check ----------
+  isAuthenticated: () => {
+    return !!localStorage.getItem('access_token');
   },
-  
-  getCurrentBackend: () => {
-    return localStorage.getItem('current_backend');
-  },
-  
-  clearAuth: (backend) => {
-    localStorage.removeItem(`${backend}_token`);
-    localStorage.removeItem(`${backend}_user`);
-    localStorage.removeItem(`${backend}_role`);
-  },
-  
-  clearAllAuth: () => {
-    Object.values(BACKENDS).forEach(backend => {
-      AuthManager.clearAuth(backend);
-    });
-    localStorage.removeItem('current_backend');
-  },
-  cleanupOldTokens: () => {
+
+  // ---------- Clear ----------
+  clearAuth: () => {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('auth_user');
+    // Legacy keys cleanup
     localStorage.removeItem('token');
     localStorage.removeItem('role');
     localStorage.removeItem('user');
+    localStorage.removeItem('current_backend');
+    // Per-backend legacy keys
+    ['school', 'corporate', 'website'].forEach((b) => {
+      localStorage.removeItem(`${b}_token`);
+      localStorage.removeItem(`${b}_user`);
+      localStorage.removeItem(`${b}_role`);
+    });
   },
-  
-  isAuthenticated: (backend) => {
-    return !!AuthManager.getToken(backend);
-  }
-  
 };
