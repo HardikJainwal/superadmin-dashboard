@@ -3,6 +3,12 @@
 
 export const CENTRAL_API_BASE = 'https://admin.devdoot.org';
 
+export const BACKEND_CONFIG = {
+  school:    { url: CENTRAL_API_BASE, apiPath: '' },
+  corporate: { url: CENTRAL_API_BASE, apiPath: '' },
+  website:   { url: CENTRAL_API_BASE, apiPath: '' },
+};
+
 export const AuthManager = {
   // ---------- Access Token ----------
   setToken: (token) => {
